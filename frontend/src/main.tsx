@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './adapters/inbound/ui/app/App';
+import { restoreThemePreference } from './adapters/inbound/ui/hooks/useTheme';
 import './adapters/inbound/ui/styles/global.css';
 import { configureExcalidrawRuntime } from './config/excalidrawRuntime';
 import { createHttpServices } from './config/httpServices';
@@ -18,6 +19,7 @@ async function servicesForEnvironment(): Promise<Services> {
 async function boot(): Promise<void> {
   const root = document.getElementById('root');
   if (root === null) throw new Error('#root element is missing');
+  restoreThemePreference();
   configureExcalidrawRuntime(window, import.meta.env.DEV);
   const services = await servicesForEnvironment();
   createRoot(root).render(

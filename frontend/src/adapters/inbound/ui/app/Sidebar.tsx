@@ -18,6 +18,7 @@ import { pickableSpaces, spaceInitial } from '../../../../domain/space/space';
 import { useServices } from '../../../../config/ServicesContext';
 import { ActorChip } from '../common/ActorChip';
 import { Icon } from '../common/Icon';
+import { ThemeToggle } from '../common/ThemeToggle';
 import { errorMessage } from '../common/States';
 import { useToast } from '../common/Toast';
 import { TrashDocumentDialog } from '../common/TrashDocumentDialog';
@@ -459,6 +460,7 @@ export function Sidebar({
     >
       <div className="sidebar-top">
         <SpaceSwitcher current={current} spaces={spaces} />
+        <ThemeToggle />
         <button
           type="button"
           className="icon-btn"

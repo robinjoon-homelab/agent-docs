@@ -21,6 +21,8 @@ export type IconName =
   | 'folder'
   | 'image'
   | 'more'
+  | 'moon'
+  | 'sun'
   | 'minus';
 
 const PATHS: Record<IconName, string> = {
@@ -48,6 +50,8 @@ const PATHS: Record<IconName, string> = {
   doc: 'M6 2h8l5 5v15H6V2Zm7 1.5V8h4.5L13 3.5ZM8 12v2h8v-2H8Zm0 4v2h8v-2H8Z',
   folder: 'M3 5h7l2 2h9v12H3V5Z',
   image: 'M3 4h18v16H3V4Zm2 2v9.6l3.5-3.5 3 3 4-4L19 14.6V6H5Zm4 1.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z',
+  moon: 'M11 2a10 10 0 1 0 11 11A8 8 0 0 1 11 2Zm-3 3A10 10 0 0 0 19 16 8 8 0 1 1 8 5Z',
+  sun: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6Zm-1-8h2v4h-2Zm0 18h2v4h-2ZM1 11h4v2H1Zm18 0h4v2h-4ZM3.5 5l1.4-1.4 2.8 2.8-1.4 1.4Zm12.8 12.8 1.4-1.4 2.8 2.8-1.4 1.4ZM3.5 19l2.8-2.8 1.4 1.4-2.8 2.8ZM16.3 6.3l2.8-2.8 1.4 1.4-2.8 2.8Z',
   minus: 'M5 11h14v2H5v-2Z',
   more: 'M6 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z',
 };

@@ -29,7 +29,7 @@ import { errorMessage } from '../common/States';
 import { filterMentionLogins } from '../common/mentions';
 import { useDebouncedCallback } from '../hooks/useDebouncedCallback';
 import { hasMod } from '../hooks/useHotkey';
-import { useMediaQuery } from '../hooks/useMediaQuery';
+import { useTheme } from '../hooks/useTheme';
 import { BlockBehavior } from './behavior';
 import { clipboardMarkdown } from './clipboardMarkdown';
 import { applyBlocks, insertBlock } from './commands';
@@ -351,7 +351,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
   // What this tab uploaded for drawings whose save the server has not confirmed yet, so no route is asked early.
   const previews = useRef(new Map<string, string>());
   const scenes = useRef(new Map<string, string>());
-  const dark = useMediaQuery('(prefers-color-scheme: dark)');
+  const theme = useTheme();
 
   useEffect(() => {
     latest.current = props;
@@ -904,7 +904,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
             key={drawing.key}
             target={drawing}
             editable={editable}
-            theme={dark ? 'dark' : 'light'}
+            theme={theme}
             loadScene={() => loadDrawingScene(drawing)}
             onMeaningfulInput={(at) => latest.current.drawingInput?.mark(drawing.key, at)}
             reserveInput={() => latest.current.drawingInput?.reserve(drawing.key) ?? null}
