@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Outlet, useMatch } from 'react-router';
 import { useServices } from '../../../../config/ServicesContext';
 import { Icon } from '../common/Icon';
+import { ThemeToggle } from '../common/ThemeToggle';
 import { useHotkey } from '../hooks/useHotkey';
 import { useLoad } from '../hooks/useLoad';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -93,6 +94,7 @@ export function AppShell() {
               <button type="button" className="icon-btn" aria-label="검색" onClick={openPalette}>
                 <Icon name="search" />
               </button>
+              <ThemeToggle />
             </div>
           ) : null}
           <Outlet />

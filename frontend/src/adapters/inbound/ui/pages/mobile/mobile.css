@@ -18,9 +18,13 @@
 .mobile-memo textarea {
   resize: vertical;
 }
-.mobile-memo button {
+.mobile-memo > button {
   min-height: 44px;
   width: 100%;
+}
+.mobile-memo .theme-toggle {
+  width: 44px;
+  height: 44px;
 }
 .mobile-memo strong {
   overflow-wrap: anywhere;

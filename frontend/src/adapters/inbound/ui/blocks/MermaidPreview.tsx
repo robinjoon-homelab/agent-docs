@@ -1,5 +1,6 @@
-import type { Mermaid } from 'mermaid';
 import { useEffect, useId, useState } from 'react';
+import type { Theme } from '../hooks/useTheme';
+import { useTheme } from '../hooks/useTheme';
 import type { MermaidFailure } from './mermaidError';
 import { describeMermaidError } from './mermaidError';
 import { DiagramViewer } from './DiagramViewer';
@@ -10,19 +11,21 @@ type Rendered = {
   readonly failure: MermaidFailure | null;
 };
 
-let loading: Promise<Mermaid> | null = null;
+let renderQueue: Promise<unknown> = Promise.resolve();
 
-function loadMermaid(): Promise<Mermaid> {
-  loading ??= import('mermaid').then((module) => {
-    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    module.default.initialize({
+function renderDiagram(id: string, code: string, theme: Theme) {
+  // Mermaid shares configuration across renders. Change it only after the preceding diagram finishes.
+  const render = renderQueue.then(async () => {
+    const { default: mermaid } = await import('mermaid');
+    mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'strict',
-      theme: dark ? 'dark' : 'neutral',
+      theme: theme === 'dark' ? 'dark' : 'neutral',
     });
-    return module.default;
+    return mermaid.render(id, code);
   });
-  return loading;
+  renderQueue = render.catch(() => undefined);
+  return render;
 }
 
 /**
@@ -31,29 +34,28 @@ function loadMermaid(): Promise<Mermaid> {
  */
 export function MermaidPreview({ code, debounceMs = 250 }: { code: string; debounceMs?: number }) {
   const id = `mermaid-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  const theme = useTheme();
   const [rendered, setRendered] = useState<Rendered | null>(null);
   const [zoomed, setZoomed] = useState(false);
 
   useEffect(() => {
     let current = true;
     const timer = setTimeout(() => {
-      loadMermaid()
-        .then((mermaid) => mermaid.render(id, code))
-        .then(
-          (result) => {
-            if (current) setRendered({ code, svg: result.svg, failure: null });
-          },
-          (error: unknown) => {
-            document.getElementById(`d${id}`)?.remove();
-            if (current) setRendered({ code, svg: null, failure: describeMermaidError(code, error) });
-          },
-        );
+      renderDiagram(id, code, theme).then(
+        (result) => {
+          if (current) setRendered({ code, svg: result.svg, failure: null });
+        },
+        (error: unknown) => {
+          document.getElementById(`d${id}`)?.remove();
+          if (current) setRendered({ code, svg: null, failure: describeMermaidError(code, error) });
+        },
+      );
     }, debounceMs);
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [code, id, debounceMs]);
+  }, [code, id, debounceMs, theme]);
 
   if (code.trim() === '')
     return <div className="mermaid-empty faint small">다이어그램 코드를 입력하세요.</div>;

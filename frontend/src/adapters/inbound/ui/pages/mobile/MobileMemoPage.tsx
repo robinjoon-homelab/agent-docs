@@ -10,6 +10,7 @@ import { isValidPath } from '../../../../../domain/document/document';
 import { newBlockId } from '../../../../../domain/document/block';
 import type { Space } from '../../../../../domain/space/space';
 import { ErrorBox } from '../../common/States';
+import { ThemeToggle } from '../../common/ThemeToggle';
 import './mobile.css';
 
 function today(timeZone: string): string {
@@ -133,7 +134,10 @@ export function MobileMemoPage({
   }
   return (
     <main className="mobile-memo page">
-      <h1>빠른 메모</h1>
+      <header className="page-header">
+        <h1>빠른 메모</h1>
+        <ThemeToggle />
+      </header>
       <p className="muted small">
         온라인에서만 저장합니다. 저장하지 않은 입력은 이 화면을 닫으면 사라집니다.
       </p>

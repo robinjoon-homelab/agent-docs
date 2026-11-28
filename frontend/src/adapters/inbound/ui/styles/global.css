@@ -1154,6 +1154,10 @@ h3 {
     transform: none;
   }
 
+  .sidebar-top .theme-toggle {
+    display: none;
+  }
+
   .sidebar-scrim {
     position: fixed;
     inset: 0;
