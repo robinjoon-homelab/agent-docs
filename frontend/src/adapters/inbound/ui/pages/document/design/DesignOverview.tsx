@@ -4,7 +4,7 @@ import type { DesignAddress } from '../../../../../../domain/flow/designAddress'
 import { designAddressKey } from '../../../../../../domain/flow/designAddress';
 import { object, records, stringValue } from '../../../../../../domain/flow/editDesign';
 import { richPlain } from '../../../../../../domain/flow/richText';
-import { FlowRichText } from '../FlowRichText';
+import { FlowRichText, type FlowReference } from '../FlowRichText';
 import { FlowCommentBadge, FlowIcon } from '../FlowIcon';
 import { ACTION_MODES } from '../FlowElementOptions';
 import { KINDS } from '../../../../../../domain/flow/flow';
@@ -71,6 +71,7 @@ interface ViewProps {
   onHighlight: (a: DesignAddress | null) => void;
   onFollow: (to: DesignJson | undefined) => void;
   assetUrl: (id: string) => string;
+  reference: FlowReference;
 }
 export function DesignOverview({
   blocks,
@@ -82,9 +83,12 @@ export function DesignOverview({
   onHighlight,
   onFollow,
   assetUrl,
+  reference,
 }: ViewProps) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [hovered, setHovered] = useState<string | null>(null);
+  const stateEntry = stringValue(state?.design.entry);
+  const screenEntry = stringValue(screen.design.entry);
   const next = new Map<string, { to: DesignJson; label: string }>();
   for (const item of items)
     for (const action of records(item.block.design.actions)) {
@@ -98,7 +102,7 @@ export function DesignOverview({
         <span className="flow-screen-id">{stringValue(screen.design.code)}</span>
         {state ? '상태 설명' : '화면 설명'}
       </div>
-      <h2>{stringValue((state ?? screen).design.name)}</h2>
+      <h2 tabIndex={-1}>{stringValue((state ?? screen).design.name)}</h2>
       {screen.design.frame === 'note' ? (
         <p className="flow-description muted">글 페이지입니다. 본문은 가운데에 있습니다.</p>
       ) : (
@@ -106,11 +110,15 @@ export function DesignOverview({
           className="flow-description"
           text={stringValue((state ?? screen).design.description)}
           assetUrl={assetUrl}
+          reference={reference}
         />
       )}
       <div className="flow-entry">
         <span>진입</span>
-        <div>{stringValue(screen.design.entry, '—')}</div>
+        <div>
+          {stateEntry.trim() ? stateEntry : screenEntry.trim() ? screenEntry : '설정되지 않음'}
+          {state && !stateEntry.trim() && <small> (기본 화면 따름)</small>}
+        </div>
         <span>다음 화면</span>
         <div className="flow-nexts">
           {next.size ? (
@@ -220,7 +228,7 @@ export function DesignElementDetails({
     <section className="flow-detail">
       <div className="flow-detail-title">
         <span className="flow-number">{number}</span>
-        <h2>{item.name}</h2>
+        <h2 tabIndex={-1}>{item.name}</h2>
         <span className="flow-kind-chip">{item.kind}</span>
       </div>
       {design.description ? (

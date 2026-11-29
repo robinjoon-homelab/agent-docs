@@ -115,6 +115,7 @@ internal class DesignBrowse(
             "hash" to hash(block),
             "name" to block.string("name")?.take(180),
             "code" to block.string("code"),
+            "entry" to block.string("entry")?.take(180),
             "description" to block.string("description")?.take(180),
             "screen" to parent?.id?.value,
             "state" to state?.id?.value,

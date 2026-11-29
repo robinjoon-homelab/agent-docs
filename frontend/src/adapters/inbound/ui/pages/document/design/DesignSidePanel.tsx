@@ -1,9 +1,24 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode, type Ref } from 'react';
 import type { Anchor } from '../../../../../../domain/thread/thread';
 import { FlowIcon } from '../FlowIcon';
 import { CommentEditor } from '../CommentEditor';
 
+export function revealDesignDescription(panel: HTMLElement, focus = false) {
+  const body = panel.querySelector<HTMLElement>('.flow-panel-body');
+  const heading = body?.querySelector('h2');
+  const preview = panel.previousElementSibling;
+  if (!body || !heading || !preview) return;
+  if (heading.getBoundingClientRect().top < body.getBoundingClientRect().top) body.scrollTop = 0;
+  const stacked = panel.getBoundingClientRect().top >= preview.getBoundingClientRect().bottom;
+  const title = heading.getBoundingClientRect();
+  if (stacked && (title.bottom > window.innerHeight || title.top < 0)) {
+    panel.scrollIntoView({ block: 'start', inline: 'nearest' });
+  }
+  if (focus) heading.focus({ preventScroll: true });
+}
+
 export function DesignSidePanel({
+  ref,
   tab,
   edit,
   onTab,
@@ -18,6 +33,7 @@ export function DesignSidePanel({
   mentionLogins,
   onStartComment,
 }: {
+  ref?: Ref<HTMLElement>;
   tab: 'details' | 'comments';
   edit: boolean;
   onTab: (tab: 'details' | 'comments') => void;
@@ -41,7 +57,7 @@ export function DesignSidePanel({
     }
   }, [composerFocus]);
   return (
-    <aside className="flow-properties" aria-label="설명과 댓글">
+    <aside ref={ref} className="flow-properties" aria-label="설명과 댓글">
       <div className="flow-panel-header">
         <div className="flow-segmented">
           <button type="button" aria-pressed={tab === 'details'} onClick={() => onTab('details')}>

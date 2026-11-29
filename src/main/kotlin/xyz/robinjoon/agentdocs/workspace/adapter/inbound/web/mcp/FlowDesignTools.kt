@@ -15,6 +15,7 @@ class FlowDesignReadTool(
             description =
                 "Pass a selected URL unchanged as document, with no other fields. For a numbered board search just the number: " +
                     "a board may be a screen or state. Use the returned block IDs with view=nodes; query scrollable finds scroll owners. " +
+                    "In view=blocks, entry previews the stored entry path. A missing or blank state entry inherits its screen entry. " +
                     "Search reusable components and tokens with view=library. " +
                     "For a vector, pass its target and view=parts to read stable vertex IDs, guarded coordinates and the viewer link.",
             properties =
@@ -23,7 +24,8 @@ class FlowDesignReadTool(
                     "view" to Schemas.choice("Scope, defaults to blocks", listOf("blocks", "nodes", "parts", "library")),
                     "owner" to Schemas.string("For library: a component model ID to list its properties and variants"),
                     "target" to Schemas.obj("For parts: the vector occurrence copied from a nodes result"),
-                    "query" to Schemas.string("Substring of name, identifier or description; for nodes, identifier, name, label or text"),
+                    "query" to
+                        Schemas.string("Substring of name, identifier, entry or description; for nodes, identifier, name, label or text"),
                     "kind" to Schemas.string("Optional block or node kind, for example screen, state, component, instance or box"),
                     "screen" to Schemas.string("Screen server block ID; required for nodes and parts"),
                     "state" to Schemas.string("State server block ID; pass with screen to get patch guards"),
