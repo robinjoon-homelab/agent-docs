@@ -31,5 +31,7 @@ internal object FlowToolHelp {
             "again. On replace, an empty screen ID and omitted attributes, including x/y, keep the existing values. " +
             "Replace settings to change frame/idPrefix; docs_move only changes " +
             "document metadata. replaceText uses original text, searching screen names/descriptions and element labels/descriptions " +
-            "and element visible text. warnings contain blockId/code: missingDescription, missingScreen, outsideFrame. "
+            "and element visible text. warnings contain blockId/code: missingDescription, missingScreen, outsideFrame. " +
+            "For a v4 state entry, replace its fenced flow-design JSON block with an optional entry string. " +
+            "An omitted or blank state entry inherits the screen entry. "
 }

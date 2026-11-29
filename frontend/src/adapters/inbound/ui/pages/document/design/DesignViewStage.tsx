@@ -66,6 +66,7 @@ export function DesignViewStage({
   );
   const frameRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
+  const press = useRef<{ x: number; y: number; dragged: boolean } | null>(null);
   const area = useStageArea(areaRef, editing && palette ? 170 : 0, 30);
   const defaultFrame = blocks.find((b) => b.design.kind === 'settings')?.design.frame;
   const value = screen.design.frame ?? defaultFrame ?? 'desktop';
@@ -163,6 +164,36 @@ export function DesignViewStage({
                 className={'design-stage-frame' + (editing ? ' is-editing' : '')}
                 style={{ width, height }}
                 ref={frameRef}
+                onPointerDownCapture={
+                  editing
+                    ? undefined
+                    : (e) => {
+                        press.current = { x: e.clientX, y: e.clientY, dragged: false };
+                      }
+                }
+                onPointerMoveCapture={
+                  editing
+                    ? undefined
+                    : (e) => {
+                        const start = press.current;
+                        if (start && e.buttons && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5)
+                          start.dragged = true;
+                      }
+                }
+                onClickCapture={
+                  editing
+                    ? undefined
+                    : (e) => {
+                        const start = press.current;
+                        press.current = null;
+                        if (
+                          e.detail &&
+                          start &&
+                          (start.dragged || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5)
+                        )
+                          e.stopPropagation();
+                      }
+                }
                 onMouseOver={enter}
                 onMouseLeave={() => hover(null)}
                 onFocus={enter}

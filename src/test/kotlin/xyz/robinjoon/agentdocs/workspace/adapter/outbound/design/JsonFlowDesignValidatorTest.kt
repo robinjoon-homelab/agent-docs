@@ -56,6 +56,19 @@ class JsonFlowDesignValidatorTest {
     }
 
     @Test
+    fun `state entry is optional and must be a string when provided`() {
+        val state = """{"kind":"state","id":"working","screen":"screen","name":"Working","changes":[]}"""
+        val previous = document("").dropLast(2) + ",$state]}"
+        val current = previous.replace(""""changes":[]""", """"changes":[],"entry":"Save button"""")
+
+        assertThat(validator.validate(previous)).isEmpty()
+        assertThat(validator.validate(current, previous)).isEmpty()
+        assertThatThrownBy { validator.validate(current.replace(""""Save button"""", "42"), previous) }
+            .isInstanceOf(InvalidDocumentException::class.java)
+            .hasMessageContaining("/blocks/2")
+    }
+
+    @Test
     fun `rejects coordinates outside the finite rendering range`() {
         val node = """{"kind":"text","id":"mark","text":"hello","position":{"mode":"absolute","x":{"start":1e309},"y":{"start":0}}}"""
         assertThatThrownBy { validator.validate(document(node)) }

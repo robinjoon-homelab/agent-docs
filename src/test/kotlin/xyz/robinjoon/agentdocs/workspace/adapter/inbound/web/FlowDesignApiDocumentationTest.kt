@@ -16,6 +16,7 @@ import tools.jackson.databind.json.JsonMapper
 import xyz.robinjoon.agentdocs.support.web.RestDocsWebTest
 import xyz.robinjoon.agentdocs.support.web.documented
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.Arguments
+import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.DocsEditTool
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.FlowDesignReadTool
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentView
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentWrite
@@ -59,6 +60,41 @@ class FlowDesignApiDocumentationTest : RestDocsWebTest() {
         val row = json.readTree(json.writeValueAsString(result.data)).path("items").path(0)
         assertThat(row.path("state").asString()).isEqualTo("state001")
         assertThat(row.path("url").asString()).isEqualTo("$url?flowScreen=screen01&flowState=state001&flowOwner=edit&flowElement=device")
+    }
+
+    @Test
+    fun `declarative state entry edits persist and are searchable in flow design reads`() {
+        var latest = original
+        every { queries.open(any(), id) } answers { DocumentView(latest, WebFixtures.space, emptyList()) }
+        every { documents.edit(any(), id, any(), null) } answers {
+            val updated = DocumentEditor.apply(latest.blocks, thirdArg<List<EditOperation>>())
+            latest = latest.revise(latest.header, updated, WebFixtures.at.plusSeconds(1))
+            DocumentWrite(latest, latest.revision, listOf(state.id), false, false)
+        }
+        val entry = "저장 버튼으로 진입"
+        val updated = state.withFields(state.fields + ("entry" to entry))
+        val edit =
+            mapOf(
+                "document" to id.toString(),
+                "operations" to
+                    listOf(
+                        mapOf(
+                            "op" to "replace",
+                            "blockId" to state.id.value,
+                            "ifHash" to BlockMarkdown.hash(state),
+                            "markdown" to BlockMarkdown.of(updated),
+                        ),
+                    ),
+            )
+        val writer = DocsEditTool(documents, mockk(relaxed = true), queries)
+        writer.call(Arguments(json.readTree(json.writeValueAsString(edit))), WebFixtures.webContext)
+        assertThat(latest.block(state.id)).isEqualTo(updated)
+
+        val input = json.readTree("""{"document":"$id","view":"blocks","kind":"state","query":"$entry"}""")
+        val result = FlowDesignReadTool(actions).call(Arguments(input), WebFixtures.webContext)
+        val row = json.readTree(json.writeValueAsString(result.data)).path("items").path(0)
+        assertThat(row.path("entry").asString()).isEqualTo(entry)
+        assertThat(row.path("url").asString()).isEqualTo("$url?flowScreen=screen01&flowState=state001")
     }
 
     @Test
@@ -167,7 +203,7 @@ class FlowDesignApiDocumentationTest : RestDocsWebTest() {
                     ),
                     responseFields(
                         fieldWithPath("version").description("읽은 문서 버전"),
-                        subsectionWithPath("items").description("일치한 대상 주소·해시·보기 링크"),
+                        subsectionWithPath("items").description("일치한 대상의 주소, 해시, 보기 링크와 blocks 조회의 진입 경로 미리보기"),
                         fieldWithPath("nextCursor").description("다음 쪽. 끝이면 null"),
                     ),
                 ),

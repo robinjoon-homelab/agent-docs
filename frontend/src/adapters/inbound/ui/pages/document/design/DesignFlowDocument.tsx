@@ -4,6 +4,8 @@ import {
   useRef,
   useMemo,
   useEffect,
+  useEffectEvent,
+  useLayoutEffect,
   useImperativeHandle,
   useCallback,
   type Ref,
@@ -31,7 +33,13 @@ import { DesignCanvas } from './DesignCanvas';
 import { DesignCreateDialog, type CreateKind } from './DesignCreateDialog';
 import { DesignNodeInspector, DesignTokens } from './DesignNodeInspector';
 import { DesignTree } from './DesignTree';
-import { designQuery, lookupRow, resolveDesignLocation, type DesignLocation } from './designLocation';
+import {
+  designQuery,
+  lookupRow,
+  resolveDesignLocation,
+  resolveDesignReference,
+  type DesignLocation,
+} from './designLocation';
 import { DesignViewStage } from './DesignViewStage';
 import {
   DesignScreenProperties,
@@ -58,7 +66,7 @@ import {
   type DesignHotspot,
 } from './DesignOverview';
 import { DesignDeleteConfirmation } from './DesignDeleteConfirmation';
-import { DesignSidePanel } from './DesignSidePanel';
+import { DesignSidePanel, revealDesignDescription } from './DesignSidePanel';
 import { FlowScreenStrip } from '../FlowScreenStrip';
 import { FlowIcon, FlowCommentBadge } from '../FlowIcon';
 import { useFlowCommentTargets } from '../useFlowCommentTargets';
@@ -165,19 +173,26 @@ export function DesignFlowDocument({
   } | null>(null);
   function go(focus: DesignLocation) {
     const search = designQuery(location.search, focus);
-    if (search === location.search) return;
+    if (search === location.search) return search;
+    const sameScope = screen?.id === focus.screen && state?.id === focus.state;
+    const sameSelection =
+      address && focus.address ? sameAddress(address, focus.address) : address === focus.address;
+    const record = !sameScope || (!edit && !sameSelection);
     setConfirmation(null);
     void navigate(
       { pathname: location.pathname, search },
-      screen?.id === focus.screen && state?.id === focus.state
-        ? { replace: true, state: { designNav: navHistory }, preventScrollReset: true, flushSync: true }
-        : {
-            state: {
-              designNav: { previous: [...navHistory.previous.slice(-31), location.search], following: [] },
-            },
-            preventScrollReset: true,
-          },
+      {
+        replace: sameScope,
+        state: {
+          designNav: record
+            ? { previous: [...navHistory.previous.slice(-31), location.search], following: [] }
+            : navHistory,
+        },
+        preventScrollReset: true,
+        flushSync: sameScope,
+      },
     );
+    return search;
   }
   function travel(back: boolean) {
     const { previous, following } = navHistory;
@@ -188,8 +203,14 @@ export function DesignFlowDocument({
       : { previous: [...previous, location.search], following: following.slice(0, -1) };
     void navigate(
       { pathname: location.pathname, search: target },
-      { replace: true, state: { designNav: nav } },
+      { replace: true, state: { designNav: nav }, preventScrollReset: true },
     );
+    if (!edit) setHighlighted(null);
+    if (!edit && new URLSearchParams(target).has('flowElement')) {
+      setTab('details');
+      setCollapsed(false);
+      setReveal({ search: target });
+    }
   }
   const {
     mutate,
@@ -233,6 +254,10 @@ export function DesignFlowDocument({
   const canvasCommands = useRef<DesignCanvasCommands>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [highlighted, setHighlighted] = useState<DesignAddress | null>(null);
+  const documentRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const [reveal, setReveal] = useState<{ search: string; focus?: boolean }>();
+  const lastReveal = useRef<typeof reveal>(undefined);
   const [layersOpen, setLayersOpen] = useState(false);
   const [composerFocus, setComposerFocus] = useState(0);
   const [diagnosticsTarget, setDiagnosticsTarget] = useState<HTMLDivElement | null>(null);
@@ -294,6 +319,50 @@ export function DesignFlowDocument({
       }
     : { kind: 'document' };
   const tab = pendingComment ? 'comments' : requestedTab;
+  useLayoutEffect(() => {
+    if (!reveal || reveal === lastReveal.current || location.search !== reveal.search) return;
+    lastReveal.current = reveal;
+    if (panelRef.current && tab === 'details') revealDesignDescription(panelRef.current, reveal.focus);
+  }, [location.search, reveal, tab]);
+  const clearElement = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      event.key !== 'Escape' ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      !screen ||
+      !address ||
+      edit ||
+      viewport ||
+      pendingComment ||
+      reanchoring ||
+      document.querySelector('dialog[open], [aria-modal="true"]')
+    )
+      return;
+    const focused = event.target instanceof Element ? event.target : document.activeElement;
+    if (focused && focused !== document.body) {
+      if (!documentRef.current?.contains(focused)) return;
+      if (
+        focused.closest(
+          'input, textarea, select, [contenteditable], [role="combobox"], [role="menu"], [role="listbox"]',
+        )
+      )
+        return;
+    }
+    event.preventDefault();
+    go({ screen: screen.id, state: state?.id });
+    setTab('details');
+    setCollapsed(false);
+    setHighlighted(null);
+  });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => clearElement(event);
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
   const contextThreads = threads.filter(
     (t) =>
       t.anchor.kind === 'block' &&
@@ -303,9 +372,11 @@ export function DesignFlowDocument({
       targets.get(t.id) !== 'screenDeleted',
   );
   function focusInfo(a: DesignAddress) {
-    select(a);
+    if (!screen) return;
     setTab('details');
     setCollapsed(false);
+    const search = go({ screen: screen.id, state: state?.id, address: a });
+    if (!edit) setReveal({ search });
   }
   function focusComment(a: DesignAddress | null) {
     if (!allowComment || !screen) return;
@@ -406,8 +477,18 @@ export function DesignFlowDocument({
       </button>
     </div>
   );
-  const href = (focus: DesignLocation) =>
-    new URL(location.pathname + designQuery('', focus), window.location.origin).href;
+  const page = new URL(location.pathname, window.location.origin);
+  const href = (focus: DesignLocation) => new URL(designQuery('', focus), page).href;
+  function reference(href: string) {
+    const focus = resolveDesignReference(blocks, page, href);
+    if (!focus) return focus;
+    return () => {
+      setTab('details');
+      setCollapsed(false);
+      setHighlighted(null);
+      setReveal({ search: go(focus), focus: true });
+    };
+  }
   const validScope = !!screen && !invalidState;
   const baseLink = screen ? { screen: screen.id, state: state?.id } : null;
   const showNote = screen?.design.frame === 'note';
@@ -451,6 +532,7 @@ export function DesignFlowDocument({
           <FlowRichText
             assetUrl={(id) => assets.contentUrl(id)}
             text={stringValue(screen.design.description)}
+            reference={viewport ? undefined : reference}
           />
         </article>
       )
@@ -480,7 +562,12 @@ export function DesignFlowDocument({
     ? threads.filter((t) => t.anchor.kind !== 'document' && doomed.has(t.anchor.blockId)).length
     : 0;
   return (
-    <section className="design-document flow-document" aria-label="화면 디자인" data-save-state={s.status}>
+    <section
+      ref={documentRef}
+      className="design-document flow-document"
+      aria-label="화면 디자인"
+      data-save-state={s.status}
+    >
       {editable && (modeTarget ? createPortal(controls, modeTarget) : controls)}
       {statsTarget &&
         createPortal(
@@ -670,6 +757,7 @@ export function DesignFlowDocument({
               </button>
             ) : (
               <DesignSidePanel
+                ref={panelRef}
                 tab={tab}
                 edit={edit}
                 openCount={openCount}
@@ -814,6 +902,7 @@ export function DesignFlowDocument({
                         items={hotspots}
                         assetUrl={(id) => assets.contentUrl(id)}
                         highlighted={highlighted}
+                        reference={reference}
                         onInfo={focusInfo}
                         onHighlight={setHighlighted}
                         onFollow={follow}
@@ -861,6 +950,15 @@ export function DesignFlowDocument({
                             text={href({ ...baseLink, address: row.address })}
                             label="요소 링크 복사"
                           />
+                        )}
+                        {editable && !multi && (!row || item) && (
+                          <>
+                            <CopyButton
+                              label="설명 참조 복사"
+                              text={`[설명 보기](${designQuery('', { ...baseLink, address: item?.target })})`}
+                            />
+                            <small>복사한 문구를 같은 문서의 화면이나 상태 설명에 붙여 넣으세요.</small>
+                          </>
                         )}
                       </div>
                     )}

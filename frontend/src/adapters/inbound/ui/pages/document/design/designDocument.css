@@ -1,7 +1,36 @@
 .design-document {
+  container: design-document / inline-size;
   color: var(--text);
   background: var(--bg);
   min-width: 0;
+}
+.design-document .flow-properties {
+  max-width: 100%;
+}
+@container design-document (width < 860px) {
+  .design-document .flow-layout > .flow-properties {
+    flex-basis: 100%;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--border);
+  }
+}
+.design-document .flow-overview,
+.design-document .flow-detail,
+.design-document .flow-note {
+  overflow-wrap: anywhere;
+}
+.design-document .flow-rich,
+.design-document .flow-entry > div {
+  min-width: 0;
+}
+.design-document .flow-rich code {
+  white-space: pre-wrap;
+}
+.design-document button.flow-description-reference {
+  max-width: 100%;
+  background: var(--flow-blue-bg);
+  color: var(--flow-blue-text);
+  vertical-align: baseline;
 }
 .design-buttons {
   display: flex;
@@ -117,6 +146,10 @@
   flex-wrap: wrap;
   gap: 6px;
   margin-block-start: 16px;
+}
+.design-share-actions > small {
+  flex-basis: 100%;
+  color: var(--text-muted);
 }
 .design-preview .flow-palette .design-tree-scroll {
   max-height: 240px;

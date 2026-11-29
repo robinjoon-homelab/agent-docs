@@ -210,12 +210,14 @@ export function DesignScreenProperties({
     }
   }
   if (state) {
-    const set = (field: 'description' | 'name', value: string) =>
+    const set = (field: 'description' | 'entry' | 'name', value: string) =>
       mutate((bs) => {
         const model = sourceBlock(bs, stringValue(state.design.id), 'state');
         if (model?.design.screen !== id) throw Error('현재 화면의 상태를 찾을 수 없습니다.');
         if (field === 'name' && !value.trim()) throw Error('상태 이름을 입력하세요.');
-        return bs.map((b) => (b === model ? { ...b, design: { ...b.design, [field]: value } } : b));
+        const design = { ...model.design, [field]: value };
+        if (field === 'entry' && !value.trim()) delete design.entry;
+        return bs.map((b) => (b === model ? { ...b, design } : b));
       });
     return (
       <div className="flow-inspector">
@@ -228,6 +230,12 @@ export function DesignScreenProperties({
           value={stringValue(state.design.name)}
           onCommit={(v) => set('name', v)}
         />
+        <DesignProperty
+          label="상태 진입 경로"
+          value={stringValue(state.design.entry)}
+          onCommit={(v) => set('entry', v)}
+        />
+        <p className="flow-inspector-hint">비워 두면 기본 화면의 진입 경로를 따릅니다.</p>
         {(['width', 'height'] as const).map((axis) => (
           <DesignProperty
             key={axis}

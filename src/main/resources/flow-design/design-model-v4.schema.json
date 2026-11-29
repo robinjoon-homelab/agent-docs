@@ -9732,6 +9732,10 @@
               "type": "string",
               "minLength": 1
             },
+            "entry": {
+              "type": "string",
+              "description": "Entry path for this state. An omitted or blank value inherits the screen entry."
+            },
             "description": {
               "type": "string"
             },

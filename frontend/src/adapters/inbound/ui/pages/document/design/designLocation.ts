@@ -1,6 +1,9 @@
 import type { DesignAddress, DesignOccurrence } from '../../../../../../domain/flow/designAddress';
 import { designAddressKey } from '../../../../../../domain/flow/designAddress';
 import { readAddress, stringValue } from '../../../../../../domain/flow/editDesign';
+import { designAnnotationIndex } from '../../../../../../domain/flow/designAnnotations';
+import { resolveDesignScene } from '../../../../../../domain/flow/designScene';
+import type { DesignLocation } from '../../../../../../domain/flow/flowAnchorLocation';
 import type { FlowDesignBlock } from '../../../../../../domain/document/designBlock';
 
 export { designQuery, type DesignLocation } from '../../../../../../domain/flow/flowAnchorLocation';
@@ -27,6 +30,33 @@ export function resolveDesignLocation(blocks: readonly FlowDesignBlock[], search
     if (!address) invalidNode = true;
   }
   return { screens, screen, states, state, address, invalidNode, invalidState: q.has('flowState') && !state };
+}
+
+const selectionKeys = ['flowScreen', 'flowState', 'flowElement', 'flowOwner', 'flowVia'];
+
+/** Undefined is an ordinary link. Null is a viewer link whose target cannot be opened. */
+export function resolveDesignReference(
+  blocks: readonly FlowDesignBlock[],
+  page: URL,
+  href: string,
+): DesignLocation | null | undefined {
+  const url = URL.parse(href, page);
+  if (!url || url.origin !== page.origin || url.pathname !== page.pathname || url.hash) return;
+  const q = url.searchParams;
+  if (!q.has('flowScreen') || [...q.keys()].some((key) => !selectionKeys.includes(key))) return;
+  if (selectionKeys.some((key) => q.getAll(key).length > 1)) return null;
+  if (!q.has('flowElement') && (q.has('flowOwner') || q.has('flowVia'))) return null;
+  const { screen, state, address, invalidState, invalidNode } = resolveDesignLocation(blocks, url.search);
+  if (!screen || invalidState || invalidNode) return null;
+  if (address) {
+    const sc = stringValue(screen.design.id);
+    const st = state ? stringValue(state.design.id) : undefined;
+    const annotation = designAnnotationIndex(blocks, sc, st).get(designAddressKey(address));
+    if (!annotation || annotation.design.enabled === false) return null;
+    const scene = resolveDesignScene(blocks, sc, st);
+    if (!lookupRow(designRows(scene.root, blocks), address)?.visible) return null;
+  }
+  return { screen: screen.id, state: state?.id, address };
 }
 
 export type DesignRow = {
