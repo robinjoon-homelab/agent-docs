@@ -9,7 +9,7 @@ import org.jlleitschuh.gradle.ktlint.tasks.KtLintCheckTask
 plugins {
     kotlin("jvm") version "2.3.21"
     kotlin("plugin.spring") version "2.3.21"
-    id("org.springframework.boot") version "4.1.1"
+    id("org.springframework.boot") version "4.1.3"
     id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
     id("org.asciidoctor.jvm.convert") version "4.0.5"
     id("dev.detekt") version "2.0.0-alpha.6"
@@ -62,7 +62,7 @@ dependencies {
     implementation("org.springframework.ai:mcp-spring-webmvc:2.0.1")
 
     runtimeOnly("com.h2database:h2")
-    runtimeOnly("org.postgresql:postgresql")
+    runtimeOnly("org.postgresql:postgresql:42.7.15")
     runtimeOnly("org.flywaydb:flyway-database-postgresql")
 
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
