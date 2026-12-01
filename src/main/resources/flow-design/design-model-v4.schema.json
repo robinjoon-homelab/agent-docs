@@ -4983,38 +4983,58 @@
       ]
     },
     "Child": {
-      "oneOf": [
-        {
-          "$ref": "#/$defs/DesignNode"
+      "$comment": "slot·repeat가 아니면 DesignNode로 검증한다. oneOf로 되돌리면 중첩 한 단계마다 검증 비용이 약 3배가 된다.",
+      "if": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "const": "slot"
+          }
         },
-        {
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "const": "slot"
+          },
+          "id": {
+            "$ref": "#/$defs/Id"
+          },
+          "prop": {
+            "$ref": "#/$defs/Id"
+          },
+          "fallback": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Child"
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "prop",
+          "fallback"
+        ],
+        "additionalProperties": false
+      },
+      "else": {
+        "if": {
           "type": "object",
           "properties": {
             "kind": {
-              "const": "slot"
-            },
-            "id": {
-              "$ref": "#/$defs/Id"
-            },
-            "prop": {
-              "$ref": "#/$defs/Id"
-            },
-            "fallback": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Child"
-              }
+              "const": "repeat"
             }
           },
           "required": [
-            "kind",
-            "id",
-            "prop",
-            "fallback"
-          ],
-          "additionalProperties": false
+            "kind"
+          ]
         },
-        {
+        "then": {
           "type": "object",
           "properties": {
             "kind": {
@@ -5040,8 +5060,11 @@
             "template"
           ],
           "additionalProperties": false
+        },
+        "else": {
+          "$ref": "#/$defs/DesignNode"
         }
-      ]
+      }
     },
     "Override": {
       "oneOf": [
@@ -9498,363 +9521,462 @@
       "additionalProperties": false
     },
     "Block": {
-      "oneOf": [
+      "$comment": "kind가 맞는 정의 하나만 검증한다. 새 kind는 enum과 allOf에 함께 추가한다.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "settings",
+            "tokens",
+            "component",
+            "screen",
+            "state",
+            "annotation"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "allOf": [
         {
-          "$ref": "#/$defs/SettingsBlock"
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "const": "tokens"
-            },
-            "id": {
-              "$ref": "#/$defs/Id"
-            },
-            "entries": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Token"
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "settings"
               }
             },
-            "modes": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "$ref": "#/$defs/Id"
-                  },
-                  "name": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                },
-                "required": [
-                  "id",
-                  "name"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "styles": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "$ref": "#/$defs/Id"
-                  },
-                  "name": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "value": {
-                    "$ref": "#/$defs/Style"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name",
-                  "value"
-                ],
-                "additionalProperties": false
-              }
-            }
+            "required": [
+              "kind"
+            ]
           },
-          "required": [
-            "kind",
-            "id",
-            "entries"
-          ],
-          "additionalProperties": false
+          "then": {
+            "$ref": "#/$defs/SettingsBlock"
+          }
         },
         {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "const": "component"
-            },
-            "id": {
-              "$ref": "#/$defs/Id"
-            },
-            "name": {
-              "type": "string",
-              "minLength": 1
-            },
-            "props": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Prop"
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "tokens"
               }
             },
-            "root": {
-              "$ref": "#/$defs/Box"
-            },
-            "variants": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Variant"
-              }
-            }
+            "required": [
+              "kind"
+            ]
           },
-          "required": [
-            "kind",
-            "id",
-            "name",
-            "props",
-            "root"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "const": "screen"
-            },
-            "id": {
-              "$ref": "#/$defs/Id"
-            },
-            "code": {
-              "type": "string",
-              "pattern": "^[A-Z0-9]{0,4}-[0-9]{2,}$"
-            },
-            "name": {
-              "type": "string"
-            },
-            "entry": {
-              "type": "string"
-            },
-            "description": {
-              "type": "string"
-            },
-            "themeMode": {
-              "$ref": "#/$defs/Id"
-            },
-            "frame": {
-              "oneOf": [
-                {
-                  "enum": [
-                    "phone",
-                    "phoneSmall",
-                    "tabletP",
-                    "tabletL",
-                    "laptop",
-                    "desktop",
-                    "modal"
-                  ]
-                },
-                {
+          "then": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "tokens"
+              },
+              "id": {
+                "$ref": "#/$defs/Id"
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Token"
+                }
+              },
+              "modes": {
+                "type": "array",
+                "items": {
                   "type": "object",
                   "properties": {
-                    "width": {
-                      "type": "number",
-                      "exclusiveMinimum": 0
+                    "id": {
+                      "$ref": "#/$defs/Id"
                     },
-                    "height": {
-                      "type": "number",
-                      "exclusiveMinimum": 0
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
                     }
                   },
                   "required": [
-                    "width",
-                    "height"
+                    "id",
+                    "name"
                   ],
                   "additionalProperties": false
                 }
-              ]
+              },
+              "styles": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/$defs/Id"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "value": {
+                      "$ref": "#/$defs/Style"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              }
             },
-            "root": {
-              "$ref": "#/$defs/Box"
-            }
-          },
-          "required": [
-            "kind",
-            "id",
-            "code",
-            "name",
-            "root"
-          ],
-          "additionalProperties": false
+            "required": [
+              "kind",
+              "id",
+              "entries"
+            ],
+            "additionalProperties": false
+          }
         },
         {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "const": "screen"
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "component"
+              }
             },
-            "id": {
-              "$ref": "#/$defs/Id"
-            },
-            "code": {
-              "type": "string",
-              "pattern": "^[A-Z0-9]{0,4}-[0-9]{2,}$"
-            },
-            "name": {
-              "type": "string"
-            },
-            "entry": {
-              "type": "string"
-            },
-            "description": {
-              "type": "string"
-            },
-            "themeMode": {
-              "$ref": "#/$defs/Id"
-            },
-            "frame": {
-              "const": "note"
-            }
+            "required": [
+              "kind"
+            ]
           },
-          "required": [
-            "kind",
-            "id",
-            "code",
-            "name",
-            "frame"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "const": "state"
-            },
-            "id": {
-              "$ref": "#/$defs/Id"
-            },
-            "screen": {
-              "$ref": "#/$defs/Id"
-            },
-            "name": {
-              "type": "string",
-              "minLength": 1
-            },
-            "entry": {
-              "type": "string",
-              "description": "Entry path for this state. An omitted or blank value inherits the screen entry."
-            },
-            "description": {
-              "type": "string"
-            },
-            "frame": {
-              "type": "object",
-              "properties": {
-                "width": {
-                  "type": "number",
-                  "exclusiveMinimum": 0
-                },
-                "height": {
-                  "type": "number",
-                  "exclusiveMinimum": 0
+          "then": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "component"
+              },
+              "id": {
+                "$ref": "#/$defs/Id"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "props": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Prop"
                 }
               },
-              "additionalProperties": false,
-              "minProperties": 1
-            },
-            "changes": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/Change"
+              "root": {
+                "$ref": "#/$defs/Box"
+              },
+              "variants": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Variant"
+                }
               }
-            }
-          },
-          "required": [
-            "kind",
-            "id",
-            "screen",
-            "name",
-            "changes"
-          ],
-          "additionalProperties": false
+            },
+            "required": [
+              "kind",
+              "id",
+              "name",
+              "props",
+              "root"
+            ],
+            "additionalProperties": false
+          }
         },
         {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "const": "annotation"
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "screen"
+              }
             },
-            "id": {
-              "$ref": "#/$defs/Id"
-            },
-            "screen": {
-              "$ref": "#/$defs/Id"
-            },
-            "state": {
-              "$ref": "#/$defs/Id"
-            },
-            "target": {
-              "$ref": "#/$defs/Address"
-            },
-            "name": {
-              "type": "string"
-            },
-            "description": {
-              "type": "string"
-            },
-            "enabled": {
-              "type": "boolean"
-            },
-            "actions": {
-              "type": "array",
-              "items": {
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "oneOf": [
+              {
                 "type": "object",
                 "properties": {
-                  "when": {
+                  "kind": {
+                    "const": "screen"
+                  },
+                  "id": {
+                    "$ref": "#/$defs/Id"
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[A-Z0-9]{0,4}-[0-9]{2,}$"
+                  },
+                  "name": {
                     "type": "string"
                   },
-                  "to": {
-                    "type": "object",
-                    "properties": {
-                      "screen": {
-                        "$ref": "#/$defs/Ref"
-                      },
-                      "state": {
-                        "$ref": "#/$defs/Ref"
-                      }
-                    },
-                    "required": [
-                      "screen"
-                    ],
-                    "additionalProperties": false
+                  "entry": {
+                    "type": "string"
                   },
-                  "mode": {
-                    "enum": [
-                      "same",
-                      "page",
-                      "sheet",
-                      "sheetClose",
-                      "popup",
-                      "newWindow",
-                      "error"
+                  "description": {
+                    "type": "string"
+                  },
+                  "themeMode": {
+                    "$ref": "#/$defs/Id"
+                  },
+                  "frame": {
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "phone",
+                          "phoneSmall",
+                          "tabletP",
+                          "tabletL",
+                          "laptop",
+                          "desktop",
+                          "modal"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          },
+                          "height": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          }
+                        },
+                        "required": [
+                          "width",
+                          "height"
+                        ],
+                        "additionalProperties": false
+                      }
                     ]
+                  },
+                  "root": {
+                    "$ref": "#/$defs/Box"
                   }
                 },
                 "required": [
-                  "when",
-                  "mode"
+                  "kind",
+                  "id",
+                  "code",
+                  "name",
+                  "root"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "screen"
+                  },
+                  "id": {
+                    "$ref": "#/$defs/Id"
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[A-Z0-9]{0,4}-[0-9]{2,}$"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "entry": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "themeMode": {
+                    "$ref": "#/$defs/Id"
+                  },
+                  "frame": {
+                    "const": "note"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id",
+                  "code",
+                  "name",
+                  "frame"
                 ],
                 "additionalProperties": false
               }
-            },
-            "legacyStateNames": {
-              "type": "array",
-              "items": {
-                "type": "string"
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "state"
               }
-            }
+            },
+            "required": [
+              "kind"
+            ]
           },
-          "required": [
-            "kind",
-            "id",
-            "screen",
-            "target",
-            "name",
-            "description"
-          ],
-          "additionalProperties": false
+          "then": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "state"
+              },
+              "id": {
+                "$ref": "#/$defs/Id"
+              },
+              "screen": {
+                "$ref": "#/$defs/Id"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "entry": {
+                "type": "string",
+                "description": "Entry path for this state. An omitted or blank value inherits the screen entry."
+              },
+              "description": {
+                "type": "string"
+              },
+              "frame": {
+                "type": "object",
+                "properties": {
+                  "width": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "height": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "additionalProperties": false,
+                "minProperties": 1
+              },
+              "changes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Change"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "screen",
+              "name",
+              "changes"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "annotation"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "annotation"
+              },
+              "id": {
+                "$ref": "#/$defs/Id"
+              },
+              "screen": {
+                "$ref": "#/$defs/Id"
+              },
+              "state": {
+                "$ref": "#/$defs/Id"
+              },
+              "target": {
+                "$ref": "#/$defs/Address"
+              },
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "when": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "object",
+                      "properties": {
+                        "screen": {
+                          "$ref": "#/$defs/Ref"
+                        },
+                        "state": {
+                          "$ref": "#/$defs/Ref"
+                        }
+                      },
+                      "required": [
+                        "screen"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "mode": {
+                      "enum": [
+                        "same",
+                        "page",
+                        "sheet",
+                        "sheetClose",
+                        "popup",
+                        "newWindow",
+                        "error"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "when",
+                    "mode"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "legacyStateNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "screen",
+              "target",
+              "name",
+              "description"
+            ],
+            "additionalProperties": false
+          }
         }
       ]
     },
@@ -12299,36 +12421,187 @@
       ]
     },
     "DesignNode": {
-      "oneOf": [
+      "$comment": "kind가 맞는 정의 하나만 검증한다. oneOf로 되돌리면 탈락할 갈래도 children을 끝까지 검증해 중첩 한 단계마다 비용이 약 3배가 된다. 새 kind는 enum과 allOf에 함께 추가한다.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "box",
+            "text",
+            "icon",
+            "image",
+            "instance",
+            "shape",
+            "vector",
+            "group",
+            "boolean",
+            "mask"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "allOf": [
         {
-          "$ref": "#/$defs/Box"
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "box"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/Box"
+          }
         },
         {
-          "$ref": "#/$defs/Text"
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "text"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/Text"
+          }
         },
         {
-          "$ref": "#/$defs/Icon"
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "icon"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/Icon"
+          }
         },
         {
-          "$ref": "#/$defs/Image"
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "image"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/Image"
+          }
         },
         {
-          "$ref": "#/$defs/Instance"
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "instance"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/Instance"
+          }
         },
         {
-          "$ref": "#/$defs/Shape"
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "shape"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/Shape"
+          }
         },
         {
-          "$ref": "#/$defs/Vector"
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "vector"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/Vector"
+          }
         },
         {
-          "$ref": "#/$defs/Group"
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "group"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/Group"
+          }
         },
         {
-          "$ref": "#/$defs/BooleanGroup"
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "boolean"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/BooleanGroup"
+          }
         },
         {
-          "$ref": "#/$defs/Mask"
+          "if": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "mask"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/Mask"
+          }
         }
       ]
     },
