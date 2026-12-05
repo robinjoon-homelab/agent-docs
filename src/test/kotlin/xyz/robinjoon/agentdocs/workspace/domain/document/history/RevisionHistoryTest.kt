@@ -37,6 +37,25 @@ class RevisionHistoryTest {
     }
 
     @Test
+    fun `consecutive removed blocks keep their old order after the last block that survived before them`() {
+        val blocks = listOf("lead", "gon1", "gon2", "mid0", "gon3", "gon4").map { paragraph(it, it) }
+        val (lead, _, _, mid) = blocks.take(4)
+
+        val changes = BlockDiff.between(blocks, listOf(mid, lead))
+
+        assertThat(changes.map { it.blockId.value to it.kind }).containsExactly(
+            "mid0" to BlockChangeKind.MOVED,
+            "gon3" to BlockChangeKind.REMOVED,
+            "gon4" to BlockChangeKind.REMOVED,
+            "lead" to BlockChangeKind.MOVED,
+            "gon1" to BlockChangeKind.REMOVED,
+            "gon2" to BlockChangeKind.REMOVED,
+        )
+        assertThat(BlockDiff.between(blocks.drop(1), emptyList()).map { it.blockId.value })
+            .containsExactly("gon1", "gon2", "mid0", "gon3", "gon4")
+    }
+
+    @Test
     fun `a new order of the blocks both sides keep is a change of the document`() {
         val a = paragraph("aaaa", "A")
         val b = paragraph("bbbb", "B")

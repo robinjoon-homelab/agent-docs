@@ -5,6 +5,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.now
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.owner
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.pendingOf
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.revision
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
 import xyz.robinjoon.agentdocs.workspace.application.service.PendingEdits
@@ -18,7 +19,7 @@ import java.util.UUID
 class PendingEditsTest {
     private val pending =
         PendingEdits(mockk<DocumentRepository>(), mockk<xyz.robinjoon.agentdocs.workspace.application.service.WriteJournal>())
-    private val edit = revision(2, emptyList(), ChangeOrigin(owner, ChangeSource.WEB), now)
+    private val edit = pendingOf(revision(2, emptyList(), ChangeOrigin(owner, ChangeSource.WEB), now))
 
     @Test
     fun `typing expires at exactly thirty seconds of inactivity`() {

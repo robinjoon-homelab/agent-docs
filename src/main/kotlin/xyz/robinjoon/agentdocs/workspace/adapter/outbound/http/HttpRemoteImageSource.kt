@@ -16,8 +16,8 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
 
-// Downloads an image a person pasted by address. Only public addresses are fetched, so the server cannot be used to
-// reach the homelab's internal services. Redirects are followed by hand, re-checking each hop.
+// 사람이 주소로 붙여 넣은 이미지를 받는다. 공개 주소만 받으므로 이 서버를 거쳐 홈랩 내부 서비스에 닿을 수 없다.
+// 리다이렉트는 직접 따라가며 단계마다 주소를 다시 확인한다.
 class HttpRemoteImageSource(
     private val client: HttpClient =
         HttpClient
@@ -31,11 +31,14 @@ class HttpRemoteImageSource(
         repeat(MAX_REDIRECTS + 1) {
             if (!isPublic(current)) return null
             val response = send(current)
-            val location = response.headers().firstValue("Location").orElse(null)
-            if (response.statusCode() in redirectCodes && location != null) {
-                current = parse(current.resolve(location).toString()) ?: return null
-            } else {
-                return imageOf(current, response)
+            // 리다이렉트나 200이 아닌 응답도 본문을 닫아야 연결을 놓는다.
+            response.body().use { body ->
+                val location = response.headers().firstValue("Location").orElse(null)
+                if (response.statusCode() in redirectCodes && location != null) {
+                    current = parse(current.resolve(location).toString()) ?: return null
+                } else {
+                    return imageOf(current, response, body)
+                }
             }
         }
         return null
@@ -62,21 +65,22 @@ class HttpRemoteImageSource(
     private fun imageOf(
         uri: URI,
         response: HttpResponse<InputStream>,
+        body: InputStream,
     ): RemoteImage? {
         if (response.statusCode() != OK) return null
-        val bytes = response.body().use { it.readNBytes((AssetContent.MAX_SIZE + 1).toInt()) }
+        val bytes = body.readNBytes((AssetContent.MAX_SIZE + 1).toInt())
         if (bytes.isEmpty() || bytes.size > AssetContent.MAX_SIZE) return null
         return RemoteImage(uri.toString(), response.headers().firstValue("Content-Type").orElse(null), bytes)
     }
 
-    // URI parsing fails only with URISyntaxException, so runCatching catches nothing else.
+    // URI 파싱은 URISyntaxException으로만 실패하므로 runCatching이 다른 실패를 삼키지 않는다.
     private fun parse(url: String): URI? =
         runCatching { URI(url) }.getOrNull()?.takeIf {
             (it.scheme == "https" || it.scheme == "http") && !it.host.isNullOrBlank() &&
                 it.userInfo == null
         }
 
-    // Every address the host resolves to must be public; one private answer is enough to refuse.
+    // 호스트가 가리키는 주소가 모두 공개 주소여야 한다. 내부 주소가 하나라도 있으면 거절한다.
     private fun isPublic(uri: URI): Boolean {
         val addresses =
             try {

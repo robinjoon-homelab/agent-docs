@@ -75,9 +75,9 @@ class DocumentTransferServiceTest {
         every { documents.findByIdForUpdate(documentId) } returns current
         every { spaces.findBySlug(target.slug) } returns target
         every { documents.lockLiveUnder(spaceId, current.header.path) } returns listOf(child)
-        every { documents.findByPath(otherSpaceId, any()) } returns null
+        every { documents.liveIdsAt(otherSpaceId, any()) } returns emptyMap()
         every { documents.pending(any()) } returns null
-        every { documents.confirmPending(any()) } answers { firstArg() }
+        every { documents.confirmPending(any(), any()) } answers { firstArg() }
         every { documents.update(any(), any(), false) } answers { firstArg() }
         every { threads.lockByDocuments(any()) } returns emptyList()
         every { threads.moveDocuments(any(), otherSpaceId) } just runs
@@ -125,18 +125,7 @@ class DocumentTransferServiceTest {
 
     @Test
     fun `any child destination collision refuses the complete tree`() {
-        every {
-            documents.findByPath(
-                otherSpaceId,
-                DocumentPath("moved/child"),
-            )
-        } returns
-            Document.create(
-                DocumentId(UUID.randomUUID()),
-                child.header,
-                emptyList(),
-                now,
-            )
+        every { documents.liveIdsAt(otherSpaceId, any()) } returns mapOf(DocumentPath("moved/child") to DocumentId(UUID.randomUUID()))
         assertThatThrownBy { service.transfer(context(ownerAccess), documentId, request) }.isInstanceOf(PathTakenException::class.java)
     }
 }

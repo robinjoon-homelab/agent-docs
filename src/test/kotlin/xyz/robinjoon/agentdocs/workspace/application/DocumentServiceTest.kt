@@ -19,6 +19,7 @@ import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.now
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.owner
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.ownerAccess
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.paragraph
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.pendingOf
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.revision
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.spaceId
@@ -62,7 +63,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.history.RevisionContent
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
 import java.util.UUID
 
-// Every port is a strict mock: a call a test does not prepare fails the test.
+// 포트는 모두 엄격한 목이라 테스트가 준비하지 않은 호출은 테스트를 실패시킨다.
 class DocumentServiceTest {
     private val documents = mockk<DocumentRepository>()
     private val revisions = mockk<RevisionCatalog>()
@@ -84,8 +85,15 @@ class DocumentServiceTest {
         every { spaces.findById(any()) } returns space
         every { revisions.marks(any()) } returns emptyList()
         every { documents.pending(any()) } returns null
-        every { documents.confirmPending(any()) } answers { firstArg() }
+        every { documents.confirmPending(any(), any()) } answers { firstArg() }
         every { documents.savePending(any(), any()) } answers { firstArg() }
+    }
+
+    @Test
+    fun `an expired edit on a document another write holds is left for a later round`() {
+        every { documents.lockIfFree(documentId) } returns null
+
+        assertThat(service.finalizeExpiredEdit(documentId)).isFalse()
     }
 
     @Test
@@ -178,7 +186,7 @@ class DocumentServiceTest {
     fun `a person's continued web typing updates the pending revision`() {
         val typed = current.amend(current.header, current.blocks, now.minusSeconds(20))
         every { documents.findByIdForUpdate(documentId) } returns typed
-        every { documents.pending(documentId) } returns revision(4, typed.blocks, byOwnerOnWeb, now.minusSeconds(20))
+        every { documents.pending(documentId) } returns pendingOf(revision(4, typed.blocks, byOwnerOnWeb, now.minusSeconds(20)))
         every { revisions.find(documentId, 3) } returns revision(3, current.blocks, byAgent, now.minusSeconds(600))
 
         val written = service.save(context(ownerAccess), documentId, 4, listOf(first, paragraph("second", "Second, typed on")))
@@ -215,7 +223,7 @@ class DocumentServiceTest {
     @Test
     fun `metadata changes by a person on WEB share the pending revision`() {
         every { documents.findByIdForUpdate(documentId) } returns current
-        every { documents.pending(documentId) } returns revision(4, current.blocks, byOwnerOnWeb, now.minusSeconds(10))
+        every { documents.pending(documentId) } returns pendingOf(revision(4, current.blocks, byOwnerOnWeb, now.minusSeconds(10)))
         every { revisions.find(documentId, 3) } returns revision(3, current.blocks, byAgent, now.minusSeconds(600))
 
         val written = service.changeHeader(context(ownerAccess), documentId, HeaderChange("New", null, null, null, null, 3))
@@ -231,8 +239,9 @@ class DocumentServiceTest {
         val typed = current.amend(current.header, listOf(first), now.minusSeconds(10))
         val confirmed = typed.confirmRevision()
         every { documents.findByIdForUpdate(documentId) } returns typed
-        every { documents.confirmPending(typed) } returns confirmed
-        every { documents.pending(documentId) } returns revision(4, typed.blocks, byOwnerOnWeb, now).copy(version = typed.version)
+        every { documents.confirmPending(typed, any()) } returns confirmed
+        every { documents.pending(documentId) } returns
+            pendingOf(revision(4, typed.blocks, byOwnerOnWeb, now).copy(version = typed.version))
 
         val written = service.finalizeEdits(context(ownerAccess), documentId, typed.version)
 
@@ -246,8 +255,8 @@ class DocumentServiceTest {
     fun `an explicit finalize cannot confirm a different authors pending input`() {
         val typed = current.amend(current.header, listOf(first), now)
         every { documents.findByIdForUpdate(documentId) } returns typed
-        every { documents.pending(documentId) } returns revision(4, typed.blocks, byAgent, now).copy(version = typed.version)
-        every { documents.confirmPending(typed) } returns typed.confirmRevision()
+        every { documents.pending(documentId) } returns pendingOf(revision(4, typed.blocks, byAgent, now).copy(version = typed.version))
+        every { documents.confirmPending(typed, any()) } returns typed.confirmRevision()
 
         val written = service.finalizeEdits(context(ownerAccess), documentId, typed.version)
 
@@ -259,8 +268,9 @@ class DocumentServiceTest {
     fun `an older tab cannot confirm the same authors newer pending version`() {
         val typed = current.amend(current.header, listOf(first), now)
         every { documents.findByIdForUpdate(documentId) } returns typed
-        every { documents.pending(documentId) } returns revision(4, typed.blocks, byOwnerOnWeb, now).copy(version = typed.version)
-        every { documents.confirmPending(typed) } returns typed.confirmRevision()
+        every { documents.pending(documentId) } returns
+            pendingOf(revision(4, typed.blocks, byOwnerOnWeb, now).copy(version = typed.version))
+        every { documents.confirmPending(typed, any()) } returns typed.confirmRevision()
 
         val written = service.finalizeEdits(context(ownerAccess), documentId, typed.version - 1)
 

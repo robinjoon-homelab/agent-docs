@@ -15,6 +15,7 @@ import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.now
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.owner
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.ownerAccess
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.paragraph
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.pendingOf
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.revision
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.application.model.BlockRestore
@@ -103,8 +104,8 @@ class RevisionCommandsTest {
         val confirmed = typed.confirmRevision()
         every { documents.findByIdForUpdate(documentId) } returns typed
         every { documents.pending(documentId) } returns
-            revision(4, typed.blocks, ChangeOrigin(owner, ChangeSource.WEB), now).copy(version = typed.version)
-        every { documents.confirmPending(typed) } returns confirmed
+            pendingOf(revision(4, typed.blocks, ChangeOrigin(owner, ChangeSource.WEB), now).copy(version = typed.version))
+        every { documents.confirmPending(typed, any()) } returns confirmed
         val written = service.restoreBlock(context(ownerAccess), documentId, BlockRestore(1, old.id, typed.version))
         assertThat(written.revision).isEqualTo(5)
         assertThat(written.document.version).isEqualTo(5)

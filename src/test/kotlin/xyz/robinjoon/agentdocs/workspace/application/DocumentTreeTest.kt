@@ -38,8 +38,8 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.PathTakenException
 import java.time.Instant
 import java.util.UUID
 
-// Parent documents come from paths: writes fill in missing parents and take descendants along. Every port is a
-// strict mock, so a test that does not accept writes fails if anything is written.
+// 상위 문서는 경로로 정해진다. 쓰기는 없는 상위 문서를 채우고 하위 문서를 함께 옮긴다. 포트는 모두 엄격한 목이라
+// 쓰기를 받아 두지 않은 테스트는 무엇이든 쓰는 순간 실패한다.
 class DocumentTreeTest {
     private val documents = mockk<DocumentRepository>()
     private val revisions = mockk<RevisionCatalog>()
@@ -55,7 +55,7 @@ class DocumentTreeTest {
         every { spaces.findById(any()) } returns space
         every { revisions.marks(any()) } returns emptyList()
         every { documents.pending(any()) } returns null
-        every { documents.confirmPending(any()) } answers { firstArg() }
+        every { documents.confirmPending(any(), any()) } answers { firstArg() }
         every { documents.savePending(any(), any()) } answers { firstArg() }
         every { revisions.find(any(), any()) } returns null
     }
@@ -86,9 +86,8 @@ class DocumentTreeTest {
         val grandchild = live("payments/retry/backoff")
         every { documents.findByIdForUpdate(moving.id) } returns moving
         every { documents.lockLiveUnder(spaceId, path("payments")) } returns listOf(child, grandchild)
-        listOf("billing/old", "billing/old/retry", "billing/old/retry/backoff").forEach {
-            every { documents.findByPath(spaceId, path(it)) } returns null
-        }
+        val landing = listOf("billing/old", "billing/old/retry", "billing/old/retry/backoff").map(::path)
+        every { documents.liveIdsAt(spaceId, landing) } returns emptyMap()
         every { documents.lockLiveAt(spaceId, listOf(path("billing"))) } returns listOf(live("billing"))
 
         val written = service.changeHeader(context(ownerAccess), moving.id, pathChange("billing/old"))
@@ -126,8 +125,8 @@ class DocumentTreeTest {
         val moving = live("payments")
         every { documents.findByIdForUpdate(moving.id) } returns moving
         every { documents.lockLiveUnder(spaceId, path("payments")) } returns listOf(live("payments/retry"))
-        every { documents.findByPath(spaceId, path("billing")) } returns null
-        every { documents.findByPath(spaceId, path("billing/retry")) } returns live("billing/retry")
+        every { documents.liveIdsAt(spaceId, listOf(path("billing"), path("billing/retry"))) } returns
+            mapOf(path("billing/retry") to live("billing/retry").id)
 
         assertThatThrownBy { service.changeHeader(context(ownerAccess), moving.id, pathChange("billing")) }
             .isInstanceOf(PathTakenException::class.java)
@@ -156,8 +155,7 @@ class DocumentTreeTest {
         val child = trashed("payments/retry", trashedAt)
         every { documents.findByIdForUpdate(restoring.id) } returns restoring
         every { documents.lockTrashedTogether(spaceId, path("payments"), trashedAt) } returns listOf(child)
-        every { documents.findByPath(spaceId, path("payments")) } returns null
-        every { documents.findByPath(spaceId, path("payments/retry")) } returns null
+        every { documents.liveIdsAt(spaceId, listOf(path("payments"), path("payments/retry"))) } returns emptyMap()
 
         val written = service.untrash(context(ownerAccess), restoring.id)
 
@@ -173,8 +171,8 @@ class DocumentTreeTest {
         val restoring = trashed("payments", trashedAt)
         every { documents.findByIdForUpdate(restoring.id) } returns restoring
         every { documents.lockTrashedTogether(spaceId, path("payments"), trashedAt) } returns listOf(trashed("payments/retry", trashedAt))
-        every { documents.findByPath(spaceId, path("payments")) } returns null
-        every { documents.findByPath(spaceId, path("payments/retry")) } returns live("payments/retry").copyWithNewId()
+        every { documents.liveIdsAt(spaceId, listOf(path("payments"), path("payments/retry"))) } returns
+            mapOf(path("payments/retry") to live("payments/retry").copyWithNewId().id)
 
         assertThatThrownBy { service.untrash(context(ownerAccess), restoring.id) }
             .isInstanceOf(PathTakenException::class.java)
@@ -188,7 +186,7 @@ class DocumentTreeTest {
         val parentInTrash = trashed("a/b", now.minusSeconds(600))
         every { documents.findByIdForUpdate(restoring.id) } returns restoring
         every { documents.lockTrashedTogether(spaceId, path("a/b/c"), now.minusSeconds(60)) } returns emptyList()
-        every { documents.findByPath(spaceId, path("a/b/c")) } returns null
+        every { documents.liveIdsAt(spaceId, listOf(path("a/b/c"))) } returns emptyMap()
         every { documents.lockLiveAt(spaceId, listOf(path("a"), path("a/b"))) } returns emptyList()
         every { documents.lockLastTrashedAt(spaceId, path("a")) } returns null
         every { documents.lockLastTrashedAt(spaceId, path("a/b")) } returns parentInTrash
@@ -256,7 +254,7 @@ class DocumentTreeTest {
         at: Instant,
     ): Document = stored(value, at)
 
-    // Another document at the same path, such as one created there after the first went to the trash.
+    // 같은 경로의 다른 문서다. 처음 문서가 휴지통에 들어간 뒤 그 경로에 새로 만든 문서가 그렇다.
     private fun Document.copyWithNewId(): Document = Document.restore(DocumentId(UUID.randomUUID()), header, blocks, lifecycle)
 
     private fun stored(

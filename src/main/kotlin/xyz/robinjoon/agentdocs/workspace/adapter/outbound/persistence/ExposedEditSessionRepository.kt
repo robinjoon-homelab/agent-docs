@@ -1,20 +1,26 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence
 
 import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.core.lessEq
+import org.jetbrains.exposed.v1.core.neq
+import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import xyz.robinjoon.agentdocs.workspace.application.port.output.EditSessionRepository
+import xyz.robinjoon.agentdocs.workspace.domain.ActorKind
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.editsession.EditPeriod
 import xyz.robinjoon.agentdocs.workspace.domain.editsession.EditSession
 import xyz.robinjoon.agentdocs.workspace.domain.editsession.EditSessionTarget
+import java.time.Instant
 import java.util.UUID
 
 class ExposedEditSessionRepository : EditSessionRepository {
@@ -57,8 +63,23 @@ class ExposedEditSessionRepository : EditSessionRepository {
     override fun list(document: DocumentId): List<EditSession> =
         EditSessionsTable.selectAll().where { EditSessionsTable.documentId eq document.value }.map { it.toSession() }
 
-    override fun opened(): List<EditSession> =
-        EditSessionsTable.selectAll().where { EditSessionsTable.endedAt.isNull() }.map { it.toSession() }
+    override fun idleOpened(
+        humanIdleSince: Instant,
+        agentIdleSince: Instant,
+        limit: Int,
+    ): List<EditSession> {
+        val kind = EditSessionsTable.actor.kind
+        val lastActivity = EditSessionsTable.lastActivityAt
+        val idle =
+            ((kind eq ActorKind.AGENT) and (lastActivity lessEq agentIdleSince.utc())) or
+                ((kind neq ActorKind.AGENT) and (lastActivity lessEq humanIdleSince.utc()))
+        return EditSessionsTable
+            .selectAll()
+            .where { EditSessionsTable.endedAt.isNull() and idle }
+            .orderBy(lastActivity to SortOrder.ASC, EditSessionsTable.id to SortOrder.ASC)
+            .limit(limit)
+            .map { it.toSession() }
+    }
 
     override fun adopt(
         document: DocumentId,

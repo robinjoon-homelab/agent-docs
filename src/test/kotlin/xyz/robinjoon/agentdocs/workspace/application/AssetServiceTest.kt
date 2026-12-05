@@ -19,9 +19,11 @@ import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestExcepti
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationKey
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationRecord
 import xyz.robinjoon.agentdocs.workspace.application.model.RemoteImage
+import xyz.robinjoon.agentdocs.workspace.application.model.UploadedAsset
 import xyz.robinjoon.agentdocs.workspace.application.model.UploadedFile
 import xyz.robinjoon.agentdocs.workspace.application.model.VerifiedImage
 import xyz.robinjoon.agentdocs.workspace.application.model.VerifiedScene
+import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.application.port.input.AssetNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.output.AssetRepository
 import xyz.robinjoon.agentdocs.workspace.application.port.output.AssetStore
@@ -51,15 +53,7 @@ class AssetServiceTest {
     private val remote = mockk<RemoteImageSource>()
     private val activity = mockk<ActivityReporter>()
     private val operations = mockk<OperationStore>()
-    private val service =
-        AssetService(
-            spaces,
-            assets,
-            store,
-            AttachmentVerifier(verifier, scenes),
-            remote,
-            WriteJournal(activity, operations, WorkspaceFixtures.clock),
-        )
+    private val service = serviceWith(store)
     private val png = byteArrayOf(1, 2, 3)
     private val content = AssetContent.of(AssetMediaType.PNG, png)
 
@@ -109,7 +103,7 @@ class AssetServiceTest {
         every { assets.add(any()) } answers { firstArg() }
 
         val first = service.upload(context(ownerAccess), space.slug, UploadedFile("flow.png", "image/png", png)).asset
-        val again = service.import(context(ownerAccess), space.slug, url).asset
+        val again = service.imported(context(ownerAccess), url).asset
 
         assertThat(again.id).isNotEqualTo(first.id)
         assertThat(again.content).isEqualTo(first.content)
@@ -128,15 +122,7 @@ class AssetServiceTest {
     @Test
     fun `a file name that cannot be kept leaves no bytes behind, because storage has no rollback`() {
         val kept = KeptFiles()
-        val keeping =
-            AssetService(
-                spaces,
-                assets,
-                kept,
-                AttachmentVerifier(verifier, scenes),
-                remote,
-                WriteJournal(activity, operations, WorkspaceFixtures.clock),
-            )
+        val keeping = serviceWith(kept)
         every { verifier.verify(png) } returns VerifiedImage(AssetMediaType.PNG, png)
 
         assertThatThrownBy { keeping.upload(context(ownerAccess), space.slug, UploadedFile("a/b.png", "image/png", png)) }
@@ -153,7 +139,7 @@ class AssetServiceTest {
         every { store.put(content.sha256, "image/png", png) } just runs
         every { assets.add(any()) } answers { firstArg() }
 
-        val asset = service.import(context(ownerAccess), space.slug, url).asset
+        val asset = service.imported(context(ownerAccess), url).asset
 
         assertThat(asset.origin.fileName).isEqualTo("flow.png")
         assertThat(asset.origin.sourceUrl).isEqualTo(url)
@@ -163,10 +149,10 @@ class AssetServiceTest {
     fun `an address that is not a web address or cannot be downloaded is refused`() {
         every { remote.fetch("https://10.0.0.1/a.png") } returns null
 
-        assertThatThrownBy { service.import(context(ownerAccess), space.slug, "file:///etc/passwd") }
+        assertThatThrownBy { service.download(context(ownerAccess), "file:///etc/passwd") }
             .isInstanceOf(InvalidRequestException::class.java)
             .hasMessage("an image address must start with http:// or https://")
-        assertThatThrownBy { service.import(context(ownerAccess), space.slug, "https://10.0.0.1/a.png") }
+        assertThatThrownBy { service.download(context(ownerAccess), "https://10.0.0.1/a.png") }
             .isInstanceOf(InvalidRequestException::class.java)
             .hasMessage("could not download a public image from https://10.0.0.1/a.png")
     }
@@ -200,13 +186,48 @@ class AssetServiceTest {
         every { operations.findForWrite(OperationKey(WorkspaceFixtures.connectionId.toString(), "upload-1")) } returns record
         every { assets.findByIdForUpdate(asset.id) } returns asset
 
-        val replayed = service.import(context, space.slug, "https://example.com/changed.png", "changed label")
+        val replayed = requireNotNull(service.replayedImport(context, space.slug))
 
         assertThat(replayed.asset).isEqualTo(asset)
         assertThat(replayed.alt).isEqualTo("first label")
         assertThatThrownBy {
-            service.import(context.copy(access = agentAccess(Permission.EDIT, setOf(spaceId))), space.slug, "https://example.com/flow.png")
+            service.replayedImport(context.copy(access = agentAccess(Permission.EDIT, setOf(spaceId))), space.slug)
         }.isInstanceOf(AssetNotFoundException::class.java)
+    }
+
+    @Test
+    fun `an import whose opId finished meanwhile returns that result and leaves the bytes it stored`() {
+        val url = "https://example.com/flow.png"
+        val key = OperationKey(owner.userId.toString(), "import-1")
+        val first = Asset.upload(AssetId(UUID.randomUUID()), spaceId, content, AssetOrigin("first.png", url, owner, now))
+        val other = byteArrayOf(4, 5, 6)
+        val kept = KeptFiles()
+        kept.hashes += content.sha256
+        every { remote.fetch(url) } returns RemoteImage(url, "image/png", other)
+        every { verifier.verify(other) } returns VerifiedImage(AssetMediaType.PNG, other)
+        every { operations.findForWrite(key) } returnsMany
+            listOf(null, OperationRecord("asset.import", first.id.value, null, assetAlt = "first label"))
+        every { assets.findByIdForUpdate(first.id) } returns first
+
+        val result = serviceWith(kept).imported(context(ownerAccess, operationId = "import-1"), url, "second label")
+
+        assertThat(result.asset).isEqualTo(first)
+        assertThat(result.alt).isEqualTo("first label")
+        assertThat(kept.hashes).containsExactlyInAnyOrder(content.sha256, AssetContent.of(AssetMediaType.PNG, other).sha256)
+    }
+
+    @Test
+    fun `an import whose row cannot be written reports that failure and leaves its bytes for others with the same hash`() {
+        val url = "https://example.com/flow.png"
+        val kept = KeptFiles()
+        every { remote.fetch(url) } returns RemoteImage(url, "image/png", png)
+        every { verifier.verify(png) } returns VerifiedImage(AssetMediaType.PNG, png)
+        every { assets.add(any()) } throws IllegalStateException("the row was not written")
+
+        assertThatThrownBy { serviceWith(kept).imported(context(ownerAccess), url) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessage("the row was not written")
+        assertThat(kept.hashes).containsExactly(content.sha256)
     }
 
     @Test
@@ -221,8 +242,26 @@ class AssetServiceTest {
             )
         }.isInstanceOf(AssetNotFoundException::class.java)
     }
+
+    private fun serviceWith(files: AssetStore): AssetService =
+        AssetService(
+            spaces,
+            assets,
+            files,
+            AttachmentVerifier(verifier, scenes),
+            remote,
+            WriteJournal(activity, operations, WorkspaceFixtures.clock),
+        )
+
+    // 입력 어댑터처럼 같은 context로 유스케이스 셋을 차례로 부른다.
+    private fun AssetService.imported(
+        context: WriteContext,
+        url: String,
+        alt: String = "",
+    ): UploadedAsset = replayedImport(context, space.slug) ?: keepImport(context, space.slug, download(context, url), alt)
 }
 
+// 저장소에 남은 해시를 결과로 확인하려고 쓰는 메모리 저장소다.
 private class KeptFiles : AssetStore {
     val hashes = mutableSetOf<String>()
 

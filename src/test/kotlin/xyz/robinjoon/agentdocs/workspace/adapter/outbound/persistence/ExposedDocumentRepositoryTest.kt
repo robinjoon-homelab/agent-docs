@@ -15,6 +15,7 @@ import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.Persistenc
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentFilter
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentListPosition
+import xyz.robinjoon.agentdocs.workspace.application.model.PendingRevision
 import xyz.robinjoon.agentdocs.workspace.application.model.RevisionFilter
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentProperties
@@ -86,19 +87,35 @@ class ExposedDocumentRepositoryTest {
         assertThat(database.inTransaction { documents.findById(created.id) }).isEqualTo(continued)
         assertThat(continued.version).isEqualTo(3)
         assertThat(continued.revision).isEqualTo(1)
-        assertThat(database.inTransaction { documents.pending(created.id) }).isEqualTo(latest)
+        val stored = database.inTransaction { documents.pending(created.id) }
+        assertThat(stored).isEqualTo(PendingRevision(latest.number, latest.version, latest.change))
         assertThat(database.inTransaction { revisions.find(created.id, 2) }).isNull()
         assertThat(database.inTransaction { revisions.list(created.id, RevisionFilter(null, null, null)) }.map { it.number })
             .containsExactly(1)
         assertThat(database.inTransaction { revisions.find(created.id, 1) }?.content?.blocks).isEqualTo(created.blocks)
 
-        val confirmed = database.inTransaction { documents.confirmPending(continued) }
+        val confirmed = database.inTransaction { documents.confirmPending(continued, requireNotNull(stored)) }
 
         assertThat(confirmed.revision).isEqualTo(2)
         assertThat(confirmed.version).isEqualTo(3)
         assertThat(database.inTransaction { documents.pending(created.id) }).isNull()
         assertThat(database.inTransaction { revisions.find(created.id, 2) }).isEqualTo(latest)
-        assertThat(database.inTransaction { documents.confirmPending(confirmed) }).isEqualTo(confirmed)
+        assertThat(database.inTransaction { documents.findById(created.id) }).isEqualTo(confirmed)
+    }
+
+    @Test
+    fun `a pending revision another write already confirmed is not counted twice`() {
+        val created = document(space.id, "notes", listOf(paragraph("para01", "one")))
+        database.inTransaction { documents.add(created, revisionOf(created)) }
+        val typed = created.amend(created.header, listOf(paragraph("para01", "two")), at.plusSeconds(5))
+        database.inTransaction { documents.savePending(typed, revisionOf(typed).copy(number = 2)) }
+        val read = requireNotNull(database.inTransaction { documents.pending(created.id) })
+        database.inTransaction { documents.confirmPending(typed, read) }
+
+        val late = database.inTransaction { documents.confirmPending(typed, read) }
+
+        assertThat(late).isEqualTo(typed)
+        assertThat(database.inTransaction { documents.findById(created.id) }?.revision).isEqualTo(2)
     }
 
     @Test
@@ -141,8 +158,15 @@ class ExposedDocumentRepositoryTest {
             documents.savePending(activeEdit, revisionOf(activeEdit).copy(number = 2))
         }
 
-        assertThat(database.inTransaction { documents.expiredPending(at.plusSeconds(29)) }).isEmpty()
-        assertThat(database.inTransaction { documents.expiredPending(at.plusSeconds(30)) }).containsExactlyInAnyOrder(idle.id, capped.id)
+        // UUID 문자열 순서가 DB의 uuid 순서와 같다.
+        val expired = listOf(idle.id, capped.id).sortedBy { it.value.toString() }
+        val now = at.plusSeconds(30)
+        assertThat(database.inTransaction { documents.expiredPending(at.plusSeconds(29), null, 10) }).isEmpty()
+        assertThat(database.inTransaction { documents.expiredPending(now, null, 10) }).containsExactlyElementsOf(expired)
+        assertThat(database.inTransaction { documents.expiredPending(now, null, 1) }).containsExactly(expired.first())
+        assertThat(database.inTransaction { documents.expiredPending(now, expired.first(), 10) }).containsExactly(expired.last())
+        assertThat(database.inTransaction { documents.expiredPending(now, expired.last(), 10) }).isEmpty()
+        assertThat(database.inTransaction { documents.lockIfFree(idle.id)?.id }).isEqualTo(idle.id)
     }
 
     @Test
@@ -189,6 +213,33 @@ class ExposedDocumentRepositoryTest {
         val second = document(space.id, "notes", emptyList())
         database.inTransaction { documents.add(second, revisionOf(second)) }
         assertThat(database.inTransaction { documents.findByPath(space.id, DocumentPath("notes")) }?.id).isEqualTo(second.id)
+    }
+
+    @Test
+    fun `live ids at several paths come back in one lookup without trashed documents or other spaces`() {
+        val other = database.inTransaction { ExposedSpaceRepository().add(space("other")) }
+        val notes = document(space.id, "notes", emptyList())
+        val retry = document(space.id, "notes/retry", emptyList())
+        val elsewhere = document(other.id, "plans", emptyList())
+        val gone = document(space.id, "plans", emptyList())
+        listOf(notes, retry, elsewhere, gone).forEach { created -> database.inTransaction { documents.add(created, revisionOf(created)) } }
+        val trashed = requireNotNull(gone.trash(at.plusSeconds(1)))
+        database.inTransaction { documents.update(trashed, revisionOf(trashed), amended = false) }
+
+        val holders =
+            database.inTransaction {
+                documents.liveIdsAt(space.id, listOf("notes", "notes/retry", "plans", "empty").map(::DocumentPath))
+            }
+
+        assertThat(holders).containsExactlyInAnyOrderEntriesOf(
+            mapOf(DocumentPath("notes") to notes.id, DocumentPath("notes/retry") to retry.id),
+        )
+        assertThat(database.inTransaction { documents.liveIdsAt(space.id, emptyList()) }).isEmpty()
+        // 바인드 한도를 넘는 목록은 나눠 읽는다. 찾을 경로를 첫 조각과 둘째 조각에 하나씩 둔다.
+        val many =
+            listOf(DocumentPath("notes")) + (1 until BindLimits.MAX_IN_LIST).map { DocumentPath("missing/$it") } +
+                DocumentPath("notes/retry")
+        assertThat(database.inTransaction { documents.liveIdsAt(space.id, many) }).containsExactlyInAnyOrderEntriesOf(holders)
     }
 
     @Test

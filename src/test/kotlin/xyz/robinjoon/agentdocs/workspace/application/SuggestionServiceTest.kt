@@ -64,7 +64,7 @@ class SuggestionServiceTest {
             thread
         }
         every { documents.findByIdForUpdate(any()) } answers { document }
-        every { documents.confirmPending(any()) } answers { firstArg() }
+        every { documents.confirmPending(any(), any()) } answers { firstArg() }
         every { documents.update(any(), any(), any()) } answers {
             document = firstArg()
             document

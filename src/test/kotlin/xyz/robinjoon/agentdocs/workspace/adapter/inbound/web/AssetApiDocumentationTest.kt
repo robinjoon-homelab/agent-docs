@@ -36,6 +36,7 @@ import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.ownerAc
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.spaceId
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.webContext
 import xyz.robinjoon.agentdocs.workspace.application.model.AssetFile
+import xyz.robinjoon.agentdocs.workspace.application.model.DownloadedImage
 import xyz.robinjoon.agentdocs.workspace.application.model.UploadedAsset
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.application.port.input.AssetUseCase
@@ -140,8 +141,11 @@ class AssetApiDocumentationTest : RestDocsWebTest() {
                 AssetContent.of(AssetMediaType.PNG, png),
                 AssetOrigin("flow.png", "https://example.com/flow.png", ownerAccess.actor, at),
             )
-        every { assets.import(webContext.copy(operationId = "import-1"), SpaceSlug("agent-docs"), "https://example.com/flow.png") } returns
-            UploadedAsset(imported, "")
+        val context = webContext.copy(operationId = "import-1")
+        val image = DownloadedImage(imported.content, imported.origin)
+        every { assets.replayedImport(context, SpaceSlug("agent-docs")) } returns null
+        every { assets.download(context, "https://example.com/flow.png") } returns image
+        every { assets.keepImport(context, SpaceSlug("agent-docs"), image, "") } returns UploadedAsset(imported, "")
 
         mockMvc
             .perform(

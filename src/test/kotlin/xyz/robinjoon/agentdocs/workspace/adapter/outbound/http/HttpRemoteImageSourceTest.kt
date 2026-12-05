@@ -15,7 +15,7 @@ import java.net.http.HttpHeaders
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 
-// Addresses are IP literals, so no lookup or connection leaves the machine.
+// 주소는 IP 리터럴이라 이름 조회나 연결이 이 컴퓨터 밖으로 나가지 않는다.
 class HttpRemoteImageSourceTest {
     private val client = mockk<HttpClient>()
     private val source = HttpRemoteImageSource(client)
@@ -62,16 +62,55 @@ class HttpRemoteImageSourceTest {
             .hasCauseInstanceOf(IOException::class.java)
     }
 
+    @Test
+    fun `a redirect and a refused answer close their bodies so the connection is released`() {
+        val moved = ClosableBody()
+        val missing = ClosableBody()
+        every {
+            client.send(match<HttpRequest> { it.uri() == URI("https://93.184.216.34/moved") }, any<HttpResponse.BodyHandler<InputStream>>())
+        } returns
+            response(302, mapOf("Location" to "https://93.184.216.34/missing"), moved)
+        every {
+            client.send(
+                match<HttpRequest> { it.uri() == URI("https://93.184.216.34/missing") },
+                any<HttpResponse.BodyHandler<InputStream>>(),
+            )
+        } returns
+            response(404, emptyMap(), missing)
+
+        assertThat(source.fetch("https://93.184.216.34/moved")).isNull()
+        assertThat(moved.closed).isTrue()
+        assertThat(missing.closed).isTrue()
+    }
+
     private fun response(
         status: Int,
         headers: Map<String, String>,
         body: ByteArray,
+    ): HttpResponse<InputStream> = response(status, headers, ByteArrayInputStream(body))
+
+    private fun response(
+        status: Int,
+        headers: Map<String, String>,
+        body: InputStream,
     ): HttpResponse<InputStream> {
         val response = mockk<HttpResponse<InputStream>>()
         every { response.statusCode() } returns status
         every { response.headers() } returns HttpHeaders.of(headers.mapValues { listOf(it.value) }) { _, _ -> true }
-        every { response.body() } returns ByteArrayInputStream(body)
+        every { response.body() } returns body
         every { response.uri() } returns URI.create("https://93.184.216.34/")
         return response
+    }
+}
+
+// 닫혔는지 기억하는 빈 응답 본문이다.
+private class ClosableBody : InputStream() {
+    var closed = false
+        private set
+
+    override fun read(): Int = -1
+
+    override fun close() {
+        closed = true
     }
 }

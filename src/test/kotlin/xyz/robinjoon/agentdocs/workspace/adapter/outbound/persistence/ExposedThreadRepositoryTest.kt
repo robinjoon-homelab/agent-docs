@@ -92,6 +92,38 @@ class ExposedThreadRepositoryTest {
         assertThat(database.inTransaction { repository.findByDocument(document.id) }.map { it.id }).containsExactly(opened.id)
     }
 
+    @Test
+    fun `threads read together each get back only their own comments, edits, and linked revisions in order`() {
+        val written =
+            (0 until 3).map { index ->
+                val written = at.plusSeconds(index.toLong())
+                val opened =
+                    CommentThread.open(
+                        ThreadId(UUID.randomUUID()),
+                        ThreadLocation(space.id, document.id, Anchor.Document, 1),
+                        Comment.write(CommentId(UUID.randomUUID()), person, "First $index @octocat", written),
+                        written,
+                    )
+                val worked =
+                    requireNotNull(
+                        opened
+                            .reply(Comment.write(CommentId(UUID.randomUUID()), agent, "Reply $index", written), written)
+                            .editComment(opened.comments.first().id, person, "First $index edited", written)
+                            .linkRevision(1, written)
+                            ?.linkRevision(index + 2, written),
+                    )
+                database.inTransaction {
+                    repository.add(opened)
+                    repository.update(worked)
+                }
+            }
+
+        assertThat(database.inTransaction { repository.findByDocument(document.id) }).isEqualTo(written)
+        assertThat(find(ThreadQuery(setOf(space.id), null, null, null, null, null))).isEqualTo(written.reversed())
+        assertThat(database.inTransaction { repository.lockByDocuments(setOf(document.id)) })
+            .containsExactlyInAnyOrderElementsOf(written)
+    }
+
     private fun find(query: ThreadQuery): List<CommentThread> = database.inTransaction { repository.find(ThreadCriteria(query, 10)) }
 
     private fun thread(

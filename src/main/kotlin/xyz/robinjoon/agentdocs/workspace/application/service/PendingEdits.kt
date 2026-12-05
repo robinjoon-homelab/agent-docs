@@ -1,25 +1,31 @@
 package xyz.robinjoon.agentdocs.workspace.application.service
 
+import xyz.robinjoon.agentdocs.workspace.application.model.PendingRevision
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
 import xyz.robinjoon.agentdocs.workspace.domain.Actor
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
-import xyz.robinjoon.agentdocs.workspace.domain.document.history.Revision
 import java.time.Instant
 
-// Called with the document locked, inside the caller's write transaction.
+// 문서를 잠근 채 호출자의 쓰기 트랜잭션 안에서 부른다.
 class PendingEdits(
     private val documents: DocumentRepository,
     private val journal: WriteJournal,
 ) {
-    fun confirm(document: Document): Document {
-        val edit = documents.pending(document.id)
-        val confirmed = documents.confirmPending(document)
-        if (edit != null && confirmed.revision > document.revision) journal.confirmed(confirmed, edit.change)
+    fun confirm(document: Document): Document = confirm(document, documents.pending(document.id))
+
+    // 확정 전 리비전을 이미 읽은 호출자가 다시 읽지 않게 받는다. 확정 활동은 저장소가 실제로 확정했을 때만 남긴다.
+    fun confirm(
+        document: Document,
+        edit: PendingRevision?,
+    ): Document {
+        if (edit == null) return document
+        val confirmed = documents.confirmPending(document, edit)
+        if (confirmed.revision > document.revision) journal.confirmed(confirmed, edit.change)
         return confirmed
     }
 
     fun continues(
-        edit: Revision,
+        edit: PendingRevision,
         actor: Actor,
         now: Instant,
     ): Boolean =
@@ -27,7 +33,7 @@ class PendingEdits(
             .isSameAuthorAs(actor) && !expired(edit, now)
 
     fun expired(
-        edit: Revision,
+        edit: PendingRevision,
         now: Instant,
     ): Boolean =
         !now.isBefore(
