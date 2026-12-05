@@ -4,6 +4,7 @@ import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
@@ -12,9 +13,11 @@ import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.core.like
 import org.jetbrains.exposed.v1.core.notInList
 import org.jetbrains.exposed.v1.core.or
+import org.jetbrains.exposed.v1.core.vendors.ForUpdateOption
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
 import org.jetbrains.exposed.v1.jdbc.Query
 import org.jetbrains.exposed.v1.jdbc.andWhere
+import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
@@ -24,6 +27,7 @@ import xyz.robinjoon.agentdocs.workspace.application.model.DocumentFilter
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentListing
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentLocation
+import xyz.robinjoon.agentdocs.workspace.application.model.PendingRevision
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
@@ -88,14 +92,15 @@ class ExposedDocumentRepository : DocumentRepository {
         return selectById(document.id).single().let(DocumentRows::document)
     }
 
-    override fun pending(id: DocumentId): Revision? =
-        RevisionRows
-            .named()
-            .selectAll()
+    override fun pending(id: DocumentId): PendingRevision? =
+        DocumentRevisionsTable
+            .select(RevisionRows.changeColumns + DocumentRevisionsTable.revision + DocumentRevisionsTable.version)
             .where {
                 (DocumentRevisionsTable.documentId eq id.value) and (DocumentRevisionsTable.pending eq true)
             }.singleOrNull()
-            ?.let(RevisionRows::revision)
+            ?.let {
+                PendingRevision(it[DocumentRevisionsTable.revision], it[DocumentRevisionsTable.version], RevisionRows.change(it))
+            }
 
     override fun savePending(
         document: Document,
@@ -108,18 +113,29 @@ class ExposedDocumentRepository : DocumentRepository {
         return document
     }
 
-    override fun confirmPending(document: Document): Document {
-        val pending = pending(document.id) ?: return document
+    // 확정은 리비전 번호 하나만 바꾸므로 그 열만 쓴다. 확정 표시를 실제로 바꾼 행이 있을 때만 문서의 현재 리비전을
+    // 올려, 이미 확정된 리비전을 두 번 세지 않는다.
+    override fun confirmPending(
+        document: Document,
+        pending: PendingRevision,
+    ): Document {
         check(pending.number == document.revision + 1 && pending.version == document.version)
+        val marked =
+            DocumentRevisionsTable.update({
+                (DocumentRevisionsTable.documentId eq document.id.value) and
+                    (DocumentRevisionsTable.revision eq pending.number) and (DocumentRevisionsTable.pending eq true)
+            }) { it[this.pending] = false }
+        if (marked != 1) return document
         val confirmed = document.confirmRevision()
-        DocumentRevisionsTable.update({
-            (DocumentRevisionsTable.documentId eq document.id.value) and (DocumentRevisionsTable.pending eq true)
-        }) { it[this.pending] = false }
-        DocumentsTable.update({ DocumentsTable.id eq document.id.value }) { DocumentRows.write(it, confirmed) }
+        DocumentsTable.update({ DocumentsTable.id eq document.id.value }) { it[revision] = confirmed.revision }
         return confirmed
     }
 
-    override fun expiredPending(now: Instant): List<DocumentId> =
+    override fun expiredPending(
+        now: Instant,
+        after: DocumentId?,
+        limit: Int,
+    ): List<DocumentId> =
         DocumentRevisionsTable
             .select(DocumentRevisionsTable.documentId)
             .where {
@@ -128,7 +144,10 @@ class ExposedDocumentRepository : DocumentRepository {
                         (DocumentRevisionsTable.updatedAt lessEq now.minusSeconds(30).utc()) or
                             (DocumentRevisionsTable.createdAt lessEq now.minusSeconds(600).utc())
                     )
-            }.map { DocumentId(it[DocumentRevisionsTable.documentId]) }
+            }.apply { if (after != null) andWhere { DocumentRevisionsTable.documentId greater after.value } }
+            .orderBy(DocumentRevisionsTable.documentId to SortOrder.ASC)
+            .limit(limit)
+            .map { DocumentId(it[DocumentRevisionsTable.documentId]) }
 
     override fun lockTrashedUnder(
         space: SpaceId,
@@ -164,6 +183,9 @@ class ExposedDocumentRepository : DocumentRepository {
 
     override fun findByIdForUpdate(id: DocumentId): Document? = selectById(id).forUpdate().singleOrNull()?.let(DocumentRows::document)
 
+    // 운영 PostgreSQL과 테스트 H2(PostgreSQL 모드) 모두 FOR UPDATE SKIP LOCKED를 받는다.
+    override fun lockIfFree(id: DocumentId): Document? = selectById(id).forUpdate(skipLocked).singleOrNull()?.let(DocumentRows::document)
+
     override fun findByPath(
         space: SpaceId,
         path: DocumentPath,
@@ -173,6 +195,23 @@ class ExposedDocumentRepository : DocumentRepository {
             .where { (DocumentsTable.spaceId eq space.value) and (DocumentsTable.activePath eq path.value) }
             .singleOrNull()
             ?.let(DocumentRows::document)
+
+    // active_path는 휴지통 밖 문서만 채우므로 이 열로 찾으면 휴지통 문서는 저절로 빠진다. 경로가 바인드 한도를 넘을
+    // 만큼 많으면 나눠 읽어 합친다. 경로마다 살아 있는 문서는 하나라 합쳐도 겹치지 않는다.
+    override fun liveIdsAt(
+        space: SpaceId,
+        paths: Collection<DocumentPath>,
+    ): Map<DocumentPath, DocumentId> =
+        paths
+            .map { it.value }
+            .distinct()
+            .chunked(BindLimits.MAX_IN_LIST)
+            .flatMap { chunk ->
+                DocumentsTable
+                    .select(DocumentsTable.id, DocumentsTable.path)
+                    .where { (DocumentsTable.spaceId eq space.value) and (DocumentsTable.activePath inList chunk) }
+                    .map { DocumentPath(it[DocumentsTable.path]) to DocumentId(it[DocumentsTable.id]) }
+            }.toMap()
 
     override fun lockLiveAt(
         space: SpaceId,
@@ -290,11 +329,13 @@ class ExposedDocumentRepository : DocumentRepository {
     }
 
     // 블록 표시는 블록의 마지막 변경을 기록한다. 문서에 더는 없는 블록의 표시는 지운다.
+    // 포함 검사는 집합으로 해서 블록 수와 바뀐 블록 수의 곱만큼 비교하지 않고, 새 표시는 JDBC 배치 한 번으로 넣는다.
+    // 배치는 행마다 따로 매개변수를 보내므로 블록 5,000개여도 문장 하나의 매개변수 한도에 걸리지 않는다.
     private fun writeMarks(
         document: Document,
         revision: Revision,
     ) {
-        val current = document.blocks.map { it.id.value }
+        val current = document.blocks.mapTo(LinkedHashSet()) { it.id.value }
         val changed =
             revision.change.changedBlocks
                 .map { it.value }
@@ -302,16 +343,15 @@ class ExposedDocumentRepository : DocumentRepository {
         DocumentBlockMarksTable.deleteWhere {
             (documentId eq document.id.value) and ((blockId inList changed) or (blockId notInList current))
         }
-        changed.forEach { block ->
-            DocumentBlockMarksTable.insert {
-                it[documentId] = document.id.value
-                it[blockId] = block
-                it[this.revision] = revision.number
-                actor.write(it, revision.change.origin.actor)
-                it[changedAt] =
-                    revision.change.period.updatedAt
-                        .utc()
-            }
+        val changedAt =
+            revision.change.period.updatedAt
+                .utc()
+        DocumentBlockMarksTable.batchInsert(changed, shouldReturnGeneratedValues = false) { block ->
+            this[DocumentBlockMarksTable.documentId] = document.id.value
+            this[DocumentBlockMarksTable.blockId] = block
+            this[DocumentBlockMarksTable.revision] = revision.number
+            DocumentBlockMarksTable.actor.write(this, revision.change.origin.actor)
+            this[DocumentBlockMarksTable.changedAt] = changedAt
         }
     }
 
@@ -328,6 +368,8 @@ class ExposedDocumentRepository : DocumentRepository {
     private fun selectById(id: DocumentId): Query = DocumentsTable.selectAll().where { DocumentsTable.id eq id.value }
 
     private companion object {
+        val skipLocked = ForUpdateOption.PostgreSQL.ForUpdate(ForUpdateOption.PostgreSQL.MODE.SKIP_LOCKED)
+
         // 저장된 본문과 거기서 만든 검색용 텍스트를 뺀 모든 열이다.
         val headColumns = DocumentsTable.columns - DocumentsTable.body - DocumentsTable.searchText
     }

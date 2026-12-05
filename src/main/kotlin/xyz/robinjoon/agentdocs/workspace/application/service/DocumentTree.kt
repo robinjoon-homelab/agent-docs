@@ -21,16 +21,15 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.history.RevisionKind
 import java.time.Instant
 import java.util.UUID
 
-// Keeps the parent of every document outside the trash outside the trash too: the parent is whatever document holds
-// the leading segments of the path. Writes that add, move, or restore a document fill in missing parents, and writes
-// that move, trash, restore, or delete a document take the documents under it along. Each document stays its own
-// root; the ones written here commit or roll back with the document the request names, so a request never leaves a
-// child without its parent.
+// 휴지통 밖 문서의 상위 문서도 휴지통 밖에 있게 지킨다. 상위 문서는 경로의 앞부분을 쓰는 문서다. 문서를 추가·이동·
+// 복원하는 쓰기는 없는 상위 문서를 채우고, 이동·휴지통 이동·복원·삭제하는 쓰기는 그 아래 문서를 함께 옮긴다. 문서는
+// 저마다 루트지만 여기서 쓰는 문서는 요청이 가리킨 문서와 함께 커밋되거나 롤백되므로, 요청 하나가 상위 문서 없는
+// 하위 문서를 남기지 않는다.
 internal class DocumentTree(
     private val documents: DocumentRepository,
     private val journal: WriteJournal,
 ) {
-    // Creates an empty document at each ancestor of the path that has none, top first, and locks those that exist.
+    // 경로의 상위 경로 중 문서가 없는 곳마다 위에서부터 빈 문서를 만들고, 이미 있는 문서는 잠근다.
     fun fillParents(
         context: WriteContext,
         space: SpaceId,
@@ -38,8 +37,8 @@ internal class DocumentTree(
     ): List<RelatedWrite> =
         missingAncestors(space, path).map { RelatedWrite(createParent(context, space, it, PARENT_CREATED), RelatedChange.CREATED) }
 
-    // For a document coming back from the trash: a missing parent that is in the trash comes back with it, and only
-    // a parent gone for good is created anew.
+    // 휴지통에서 돌아오는 문서에 쓴다. 없는 상위 문서가 휴지통에 있으면 함께 돌아오고, 영구 삭제된 상위 문서만 새로
+    // 만든다.
     fun reviveParents(
         context: WriteContext,
         space: SpaceId,
@@ -55,9 +54,9 @@ internal class DocumentTree(
             }
         }
 
-    // A folder path read before any lock gets documents only if, with its ancestors locked first as every other tree
-    // write does, it still has none and something live still sits under it. Otherwise a trash move running meanwhile
-    // could leave the new document without a parent.
+    // 잠그기 전에 읽은 폴더 경로는, 다른 트리 쓰기처럼 상위 경로부터 잠근 뒤에도 문서가 없고 그 아래에 휴지통 밖
+    // 문서가 남아 있을 때만 문서를 받는다. 그러지 않으면 그사이 진행된 휴지통 이동 때문에 새 문서가 상위 문서 없이
+    // 남을 수 있다.
     fun fillFolder(
         context: WriteContext,
         folder: DocumentLocation,
@@ -84,13 +83,13 @@ internal class DocumentTree(
         return saved
     }
 
-    // Where each document under the moving one lands, checked before anything is written: a landing path that breaks
-    // the path limits or that another document holds refuses the whole move.
+    // 옮기는 문서 아래의 각 문서가 갈 경로를 쓰기 전에 정한다. 도착 경로 하나라도 경로 한도를 넘거나 다른 문서가
+    // 쓰고 있으면 이동 전체를 거절한다.
     fun planMove(
         document: Document,
         to: DocumentPath,
     ): List<Pair<Document, DocumentPath>> {
-        // The live documents under a trashed document's old path belong to whatever took that path since.
+        // 휴지통에 든 문서의 예전 경로 아래 있는 휴지통 밖 문서는 그 뒤 그 경로를 차지한 문서에 딸린다.
         if (document.isTrashed) throw InvalidRequestException("a document in the trash cannot move", "restore it first")
         val from = document.header.path
         if (to.isWithin(from)) throw InvalidRequestException("$from cannot move under itself", "pick a path outside it")
@@ -147,8 +146,8 @@ internal class DocumentTree(
             RelatedWrite(saved, RelatedChange.MOVED)
         }
 
-    // Every live document under the trashed one goes to the trash at the same instant, which is how a restore later
-    // tells the documents trashed together from those trashed on their own.
+    // 휴지통에 넣는 문서 아래의 휴지통 밖 문서는 모두 같은 시각으로 휴지통에 들어간다. 나중에 복원할 때 이 시각으로
+    // 함께 들어간 문서와 따로 들어간 문서를 가른다.
     fun trashAlong(
         context: WriteContext,
         document: Document,
@@ -158,8 +157,8 @@ internal class DocumentTree(
             RelatedWrite(transition(context, it, Along.TRASHED, at), RelatedChange.TRASHED)
         }
 
-    // The documents trashed together with this one, after checking that each of them and this one can take its path
-    // back.
+    // 이 문서와 함께 휴지통에 들어간 문서를 돌려준다. 돌려주기 전에 이 문서와 그 문서들이 모두 원래 경로로 돌아갈 수
+    // 있는지 확인한다.
     fun planRestore(document: Document): List<Document> {
         val together = trashedTogether(document)
         val restoring = listOf(document) + together
@@ -201,15 +200,16 @@ internal class DocumentTree(
         return ancestors.filter { it !in existing }
     }
 
+    // 옮겨 갈 경로 전체를 조회 한 번으로 확인하고, 경로 목록 순서에서 처음 막힌 경로를 알린다. 잠그지 않는 확인이라
+    // 그사이 다른 쓰기가 경로를 차지하면 저장할 때 활성 경로 유일 제약이 막는다.
     private fun requireFree(
         space: SpaceId,
         paths: List<DocumentPath>,
         moving: Set<DocumentId>,
     ) {
-        paths.forEach { path ->
-            val holder = documents.findByPath(space, path)
-            if (holder != null && holder.id !in moving) throw PathTakenException(path)
-        }
+        val holders = documents.liveIdsAt(space, paths)
+        val taken = paths.firstOrNull { path -> holders[path]?.let { it !in moving } == true }
+        if (taken != null) throw PathTakenException(taken)
     }
 
     private fun transition(
@@ -237,8 +237,8 @@ internal class DocumentTree(
         private const val MOVED_ALONG = "상위 문서와 함께 경로 변경"
         private const val PURGED_ALONG = "상위 문서와 함께 영구 삭제"
 
-        // Folder paths that have no document yet: leading segments of a live document's path that no live document
-        // holds. Sorted so a parent comes before its children.
+        // 아직 문서가 없는 폴더 경로다. 휴지통 밖 문서 경로의 앞부분 중 휴지통 밖 문서가 쓰지 않는 경로를 모은다.
+        // 상위 경로가 하위 경로보다 먼저 오게 정렬한다.
         fun missingParents(live: List<DocumentLocation>): List<DocumentLocation> {
             val held = live.toSet()
             return live
@@ -250,7 +250,7 @@ internal class DocumentTree(
     }
 }
 
-// A trash move made for another document's sake, with the summary its revision gets.
+// 다른 문서 때문에 일어나는 휴지통 이동과, 그 리비전에 붙는 요약이다.
 private enum class Along(
     val transition: Transition,
     val summary: String,

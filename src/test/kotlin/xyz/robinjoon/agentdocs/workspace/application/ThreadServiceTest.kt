@@ -26,6 +26,7 @@ import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestExcepti
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationKey
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationRecord
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationResultState
+import xyz.robinjoon.agentdocs.workspace.application.model.PendingRevision
 import xyz.robinjoon.agentdocs.workspace.application.model.ThreadChange
 import xyz.robinjoon.agentdocs.workspace.application.model.ThreadCriteria
 import xyz.robinjoon.agentdocs.workspace.application.model.ThreadQuery
@@ -80,7 +81,7 @@ class ThreadServiceTest {
         every { documents.pending(any()) } returns null
         every { activity.record(any()) } just runs
         every { inbox.addAll(any()) } just runs
-        every { documents.confirmPending(any()) } answers { firstArg() }
+        every { documents.confirmPending(any(), any()) } answers { firstArg() }
     }
 
     @Test
@@ -293,7 +294,8 @@ class ThreadServiceTest {
     fun `opening a thread anchors to the confirmed pending revision`() {
         val confirmed = current.revise(current.header, current.blocks, now)
         every { documents.findByIdForUpdate(documentId) } returns current
-        every { documents.confirmPending(current) } returns confirmed
+        every { documents.pending(documentId) } returns pendingTyped()
+        every { documents.confirmPending(current, any()) } returns confirmed
         every { threads.add(any()) } answers { firstArg() }
 
         val view = service.open(context(ownerAccess), documentId, AnchorRequest.Document, "Question")
@@ -321,7 +323,8 @@ class ThreadServiceTest {
         every { threads.findById(threadId) } returns original
         every { documents.findByIdForUpdate(documentId) } returns current
         every { threads.findByIdForUpdate(threadId) } returns original
-        every { documents.confirmPending(current) } returns confirmed
+        every { documents.pending(documentId) } returns pendingTyped()
+        every { documents.confirmPending(current, any()) } returns confirmed
         every { threads.update(any()) } answers { firstArg() }
 
         val moved = service.change(context(ownerAccess), threadId, ThreadChange(anchor = AnchorRequest.Document))
@@ -533,6 +536,16 @@ class ThreadServiceTest {
         ThreadQuery(spaces, null, setOf(ThreadStatus.OPEN), null, null, null)
 
     private fun hashOf(block: Block): String = BlockMarkdown.hash(block)
+
+    // 현재 문서 바로 다음 번호로 사람이 입력 중인 확정 전 리비전이다.
+    private fun pendingTyped(): PendingRevision {
+        val origin =
+            xyz.robinjoon.agentdocs.workspace.domain.document.history
+                .ChangeOrigin(owner, ChangeSource.WEB)
+        return WorkspaceFixtures.pendingOf(
+            WorkspaceFixtures.revision(current.revision + 1, current.blocks, origin, now).copy(version = current.version),
+        )
+    }
 
     private fun thread(opener: Actor): CommentThread {
         val location = ThreadLocation(spaceId, documentId, Anchor.Text(BlockId("intro1"), 12, 19, "a delay"), 5)

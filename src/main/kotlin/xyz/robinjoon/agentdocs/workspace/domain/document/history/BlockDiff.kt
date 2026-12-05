@@ -3,7 +3,7 @@ package xyz.robinjoon.agentdocs.workspace.domain.document.history
 import xyz.robinjoon.agentdocs.workspace.domain.document.Block
 import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
 
-// Compares block contents and the relative order of surviving block IDs. Removed blocks stay next to their old predecessor.
+// 블록 내용과 남은 블록 ID의 상대 순서를 비교한다. 지운 블록은 예전 바로 앞 블록 옆에 둔다.
 object BlockDiff {
     fun between(
         before: List<Block>,
@@ -18,13 +18,26 @@ object BlockDiff {
                 val kind = kindOf(old, block, moved) ?: return@mapNotNull null
                 newPositions.getValue(block.id) to BlockChange(block.id, kind, old, block)
             }
-        val removed =
-            before.withIndex().filter { it.value.id !in newPositions }.map { (index, block) ->
-                val anchor = before.subList(0, index).lastOrNull { it.id in newPositions }
-                val position = (anchor?.let { newPositions.getValue(it.id) } ?: -1.0) + REMOVED_OFFSET
-                position to BlockChange(block.id, BlockChangeKind.REMOVED, block, null)
+        return (present + removed(before, newPositions)).sortedBy { it.first }.map { it.second }
+    }
+
+    // 앞에서부터 한 번 훑으며 마지막으로 본 남은 블록의 새 위치를 들고 간다. 지운 블록마다 앞쪽을 다시 거슬러 찾으면
+    // 연속으로 지운 블록이 많을 때 제곱 시간이 든다. 같은 앞 블록을 둔 지운 블록끼리는 원래 순서를 지킨다.
+    private fun removed(
+        before: List<Block>,
+        newPositions: Map<BlockId, Double>,
+    ): List<Pair<Double, BlockChange>> {
+        var anchor = -1.0
+        val removed = ArrayList<Pair<Double, BlockChange>>()
+        for (block in before) {
+            val position = newPositions[block.id]
+            if (position != null) {
+                anchor = position
+            } else {
+                removed += (anchor + REMOVED_OFFSET) to BlockChange(block.id, BlockChangeKind.REMOVED, block, null)
             }
-        return (present + removed).sortedBy { it.first }.map { it.second }
+        }
+        return removed
     }
 
     fun reordered(

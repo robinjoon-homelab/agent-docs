@@ -1,6 +1,7 @@
 package xyz.robinjoon.agentdocs.workspace.application
 
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
+import xyz.robinjoon.agentdocs.workspace.application.model.PendingRevision
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.domain.Access
 import xyz.robinjoon.agentdocs.workspace.domain.Actor
@@ -92,4 +93,7 @@ object WorkspaceFixtures {
             RevisionContent.of(header, blocks, false),
             RevisionChange.restore(origin, "블록 1개 수정", blocks.map { it.id }, ChangePeriod(updatedAt, updatedAt)),
         )
+
+    // 저장소가 본문 없이 돌려주는 확정 전 리비전이다.
+    fun pendingOf(revision: Revision): PendingRevision = PendingRevision(revision.number, revision.version, revision.change)
 }

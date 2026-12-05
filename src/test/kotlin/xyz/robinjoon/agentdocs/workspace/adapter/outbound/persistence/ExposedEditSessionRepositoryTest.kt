@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures
 import xyz.robinjoon.agentdocs.workspace.application.model.EditStatistics
+import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.editsession.EditEndReason
 import xyz.robinjoon.agentdocs.workspace.domain.editsession.EditSession
 import xyz.robinjoon.agentdocs.workspace.domain.editsession.EditSessionTarget
@@ -34,6 +35,25 @@ class ExposedEditSessionRepositoryTest {
         val closed = database.inTransaction { repository.save(saved.close(at.plusSeconds(5), EditEndReason.EXPLICIT)) }
         assertThat(database.inTransaction { repository.open(target.scope) }).isNull()
         assertThat(database.inTransaction { repository.list(target.documentId) }).containsExactly(closed)
+    }
+
+    @Test
+    fun `idle lookup returns only open sessions past their own idle limit, longest idle first, up to the limit`() {
+        val human = target.copy(actor = WorkspaceFixtures.owner, tabId = UUID.randomUUID())
+        val agentIdle = EditSession.start(target, at.minusSeconds(1800))
+        val agentBusy = EditSession.start(target.copy(documentId = DocumentId(UUID.randomUUID())), at.minusSeconds(1799))
+        val humanIdle = EditSession.start(human.copy(tabId = UUID.randomUUID()), at.minusSeconds(130))
+        val humanLongIdle = EditSession.start(human.copy(tabId = UUID.randomUUID()), at.minusSeconds(150))
+        val humanBusy = EditSession.start(human.copy(tabId = UUID.randomUUID()), at.minusSeconds(119))
+        val humanClosed = EditSession.start(human.copy(tabId = UUID.randomUUID()), at.minusSeconds(900)).close(at, EditEndReason.HUMAN)
+        database.inTransaction { listOf(agentIdle, agentBusy, humanIdle, humanLongIdle, humanBusy, humanClosed).forEach(repository::save) }
+
+        val humanSince = at.minus(EditSession.humanIdle)
+        val agentSince = at.minus(EditSession.agentIdle)
+        assertThat(database.inTransaction { repository.idleOpened(humanSince, agentSince, 10) })
+            .containsExactly(agentIdle, humanLongIdle, humanIdle)
+        assertThat(database.inTransaction { repository.idleOpened(humanSince, agentSince, 2) })
+            .containsExactly(agentIdle, humanLongIdle)
     }
 
     @Test

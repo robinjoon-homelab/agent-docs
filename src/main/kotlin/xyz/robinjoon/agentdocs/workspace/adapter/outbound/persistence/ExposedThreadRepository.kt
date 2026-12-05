@@ -28,7 +28,8 @@ class ExposedThreadRepository : ThreadRepository {
             .where { ThreadsTable.documentId inList documents.map { it.value } }
             .orderBy(ThreadsTable.id to SortOrder.ASC)
             .forUpdate()
-            .map(ThreadRows::thread)
+            .toList()
+            .let(ThreadRows::threads)
     }
 
     override fun moveDocuments(
@@ -79,7 +80,8 @@ class ExposedThreadRepository : ThreadRepository {
             .selectAll()
             .where { ThreadsTable.documentId eq document.value }
             .orderBy(ThreadsTable.createdAt to SortOrder.ASC)
-            .map(ThreadRows::thread)
+            .toList()
+            .let(ThreadRows::threads)
 
     override fun find(criteria: ThreadCriteria): List<CommentThread> {
         val query = criteria.query
@@ -91,7 +93,11 @@ class ExposedThreadRepository : ThreadRepository {
         query.authorKind?.let { kind -> select.andWhere { ThreadsTable.authorKind eq kind } }
         query.since?.let { since -> select.andWhere { ThreadsTable.updatedAt greater since.utc() } }
         query.mention?.let { login -> select.andWhere { ThreadsTable.id inSubQuery mentioning(login.lowercase()) } }
-        return select.orderBy(ThreadsTable.updatedAt to SortOrder.DESC).limit(criteria.limit).map(ThreadRows::thread)
+        return select
+            .orderBy(ThreadsTable.updatedAt to SortOrder.DESC)
+            .limit(criteria.limit)
+            .toList()
+            .let(ThreadRows::threads)
     }
 
     override fun linksByRevision(document: DocumentId): Map<Int, List<ThreadId>> =

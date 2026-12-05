@@ -20,8 +20,8 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.history.RevisionKind
 import xyz.robinjoon.agentdocs.workspace.domain.space.Space
 import java.util.UUID
 
-// The document repository's write guard: a drawing may only point at an uploaded SVG and scene of its own space. Only
-// the repository's stored result is checked here; which ids count as references is ExposedDocumentAssetStoreTest's.
+// 문서 저장소의 쓰기 검사다. 그림은 같은 스페이스에 올린 SVG와 장면만 가리킬 수 있다. 여기서는 저장소에 남은 결과만
+// 확인하고, 어떤 ID를 참조로 보는지는 ExposedDocumentAssetStoreTest가 다룬다.
 class DrawingAssetGuardTest {
     private val database = MigratedH2Database()
     private val fixture = TransferPersistenceFixtures(database)
@@ -157,7 +157,7 @@ class DrawingAssetGuardTest {
         val afterAlt = database.inTransaction { documents.savePending(altOnly, PersistenceFixtures.revisionOf(altOnly).copy(number = 2)) }
         assertThat(afterAlt.blocks).containsExactly(initial.copy(alt = "설명 추가"))
 
-        val confirmed = database.inTransaction { documents.confirmPending(afterAlt) }
+        val confirmed = database.inTransaction { documents.confirmPending(afterAlt, requireNotNull(documents.pending(afterAlt.id))) }
         val both =
             confirmed.revise(
                 confirmed.header,

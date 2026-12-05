@@ -10,6 +10,7 @@ import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WorkspaceJson
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.countConflict
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.application.model.RevisionFilter
+import xyz.robinjoon.agentdocs.workspace.application.model.UploadedAsset
 import xyz.robinjoon.agentdocs.workspace.application.model.UploadedFile
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.application.port.input.AssetUseCase
@@ -125,7 +126,7 @@ class DocsHistoryTool(
     ): McpToolResult {
         val from = arguments.optionalInt("from") ?: throw InvalidRequestException("diff needs from")
         val diff = queries.diff(context.access, document, from, arguments.optionalInt("to"))
-        // The header names both revisions and every hunk names its block, so the text alone is the whole result.
+        // 머리글이 두 리비전을 밝히고 모든 hunk가 자기 블록을 밝히므로, 텍스트만으로 결과 전체가 된다.
         return McpToolResult.markdown(diff.unified)
     }
 }
@@ -189,7 +190,7 @@ class DocsUploadTool(
         if (url == null && content == null) return commandFor(context, space, alt)
         val uploaded =
             if (url != null) {
-                assets.import(context, space, url, alt)
+                imported(context, space, url, alt)
             } else {
                 assets.upload(
                     context,
@@ -205,7 +206,18 @@ class DocsUploadTool(
         return McpToolResult.data(ImageUploads.resultOf(uploaded.asset, uploaded.alt))
     }
 
-    // Without a document only HTML is read, as before; drawings are read only through the document that shows them.
+    // 공개 이미지를 받는 동안 DB 연결을 잡지 않도록 유스케이스 셋을 차례로 부른다.
+    private fun imported(
+        context: WriteContext,
+        space: SpaceSlug,
+        url: String,
+        alt: String,
+    ): UploadedAsset {
+        assets.replayedImport(context, space)?.let { return it }
+        return assets.keepImport(context, space, assets.download(context, url), alt)
+    }
+
+    // 문서 없이 읽으면 예전처럼 HTML만 읽는다. 그림은 그 그림을 보여 주는 문서를 거쳐서만 읽는다.
     private fun sourceOf(
         context: WriteContext,
         arguments: Arguments,

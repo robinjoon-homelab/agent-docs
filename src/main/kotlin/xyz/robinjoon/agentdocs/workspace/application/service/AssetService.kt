@@ -1,8 +1,10 @@
 package xyz.robinjoon.agentdocs.workspace.application.service
 
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import xyz.robinjoon.agentdocs.application.model.ActivitySubject
 import xyz.robinjoon.agentdocs.workspace.application.model.AssetFile
+import xyz.robinjoon.agentdocs.workspace.application.model.DownloadedImage
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationRecord
 import xyz.robinjoon.agentdocs.workspace.application.model.UploadedAsset
@@ -27,10 +29,10 @@ import xyz.robinjoon.agentdocs.workspace.domain.space.Space
 import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
 import java.util.UUID
 
-// Every upload or import is its own asset with its own name and source address; identical bytes are stored once under
-// their hash, which every asset with that content shares. The bytes go to the store before the row is written, so if
-// the row then fails they are an unreferenced copy a retry reuses.
-// The constructor is internal because its verifier is: only this module's configuration assembles the service.
+// 업로드나 가져오기는 저마다 이름과 출처 주소를 가진 별도 첨부다. 같은 바이트는 해시 아래에 한 번만 두고, 내용이
+// 같은 첨부가 함께 쓴다. 바이트는 행보다 먼저 저장소에 넣으므로 행 기록이 실패하면 아무도 쓰지 않는 사본이 남고,
+// 재시도가 그 사본을 다시 쓴다. 같은 해시를 다른 요청이 막 쓰고 있을 수 있어, 실패해도 바이트를 지우지 않는다.
+// 생성자가 internal인 이유는 검증기가 internal이라서다. 이 모듈의 설정만 서비스를 조립한다.
 @Transactional(readOnly = true)
 class AssetService internal constructor(
     private val spaces: SpaceRepository,
@@ -49,27 +51,56 @@ class AssetService internal constructor(
     ): UploadedAsset {
         journal.replayed(context, UPLOAD)?.let { return replay(context, it) }
         val target = writable(context.access, space)
-        val asset = keep(context, target, attachments.verify(file), Source(file.fileName, null))
-        return remembered(context, UPLOAD, asset, alt)
+        val image = attachments.verify(file)
+        val content = AssetContent.of(image.mediaType, image.bytes)
+        val asset = assetOf(target, content, originOf(context, image, Source(file.fileName, null)))
+        // 롤백해도 저장한 바이트는 돌아오지 않으므로 행을 쓰기 직전에 넣는다.
+        store.put(content.sha256, content.mediaType.mime, image.bytes)
+        return kept(context, UPLOAD, asset, alt)
     }
 
+    // 작업 기록 버킷을 잠가 읽으므로 쓰기 트랜잭션이어야 한다.
     @Transactional
-    override fun import(
+    override fun replayedImport(
         context: WriteContext,
         space: SpaceSlug,
+    ): UploadedAsset? {
+        journal.replayed(context, IMPORT)?.let { return replay(context, it) }
+        writable(context.access, space)
+        return null
+    }
+
+    // 원격 이미지를 받는 동안 DB 연결을 잡지 않도록 트랜잭션 밖에서 돈다.
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    override fun download(
+        context: WriteContext,
         url: String,
+    ): DownloadedImage {
+        if (!url.startsWith("https://") && !url.startsWith("http://")) {
+            throw InvalidRequestException("an image address must start with http:// or https://")
+        }
+        val fetched =
+            remote.fetch(url)
+                ?: throw InvalidRequestException("could not download a public image from $url", "download it and upload the file")
+        val image = attachments.image(fetched.bytes)
+        val content = AssetContent.of(image.mediaType, image.bytes)
+        val origin = originOf(context, image, Source(url.substringBefore('?').substringAfterLast('/'), url))
+        store.put(content.sha256, content.mediaType.mime, image.bytes)
+        return DownloadedImage(content, origin)
+    }
+
+    // 받는 사이 같은 opId의 다른 요청이 먼저 끝났으면 그 결과를 돌려줘, opId 하나에 첨부가 하나만 생긴다.
+    @Transactional
+    override fun keepImport(
+        context: WriteContext,
+        space: SpaceSlug,
+        image: DownloadedImage,
         alt: String,
     ): UploadedAsset {
         journal.replayed(context, IMPORT)?.let { return replay(context, it) }
         val target = writable(context.access, space)
-        if (!url.startsWith("https://") && !url.startsWith("http://")) {
-            throw InvalidRequestException("an image address must start with http:// or https://")
-        }
-        val image =
-            remote.fetch(url)
-                ?: throw InvalidRequestException("could not download a public image from $url", "download it and upload the file")
-        val asset = keep(context, target, attachments.image(image.bytes), Source(url.substringBefore('?').substringAfterLast('/'), url))
-        return remembered(context, IMPORT, asset, alt)
+        val asset = assetOf(target, image.content, image.origin)
+        return kept(context, IMPORT, asset, alt)
     }
 
     override fun content(
@@ -80,41 +111,44 @@ class AssetService internal constructor(
         return AssetFile(asset, store.get(asset.content.sha256))
     }
 
-    private fun keep(
+    // 출처를 바이트보다 먼저 만들어, 이름이 잘못된 파일은 저장소에 아무것도 남기지 않고 거절한다.
+    private fun originOf(
         context: WriteContext,
-        space: Space,
         image: VerifiedImage,
         source: Source,
-    ): Asset {
-        val content = AssetContent.of(image.mediaType, image.bytes)
+    ): AssetOrigin {
         val name =
             source.fileName.substringAfterLast('\\').trim().take(AssetOrigin.MAX_FILE_NAME_LENGTH).ifBlank {
                 "image.${image.mediaType.extension}"
             }
-        val origin = AssetOrigin(name, source.url, context.access.actor, journal.now())
-        val asset = Asset.upload(AssetId(UUID.randomUUID()), space.id, content, origin)
-        // Last of all, because a rollback does not take stored bytes back.
-        store.put(content.sha256, content.mediaType.mime, image.bytes)
-        val kept = assets.add(asset)
-        journal.record(context, "asset.uploaded", ActivitySubject(space.id.value, null, null, null), "첨부 업로드: $name")
-        return kept
+        return AssetOrigin(name, source.url, context.access.actor, journal.now())
     }
 
-    private fun remembered(
+    private fun assetOf(
+        space: Space,
+        content: AssetContent,
+        origin: AssetOrigin,
+    ): Asset = Asset.upload(AssetId(UUID.randomUUID()), space.id, content, origin)
+
+    // 행과 활동, 재시도 결과를 한 트랜잭션에 함께 남긴다.
+    private fun kept(
         context: WriteContext,
         kind: String,
         asset: Asset,
         alt: String,
     ): UploadedAsset {
-        journal.remember(context, OperationRecord(kind, asset.id.value, null, assetAlt = alt))
-        return UploadedAsset(asset, alt)
+        val added = assets.add(asset)
+        val subject = ActivitySubject(added.spaceId.value, null, null, null)
+        journal.record(context, "asset.uploaded", subject, "첨부 업로드: ${added.origin.fileName}")
+        journal.remember(context, OperationRecord(kind, added.id.value, null, assetAlt = alt))
+        return UploadedAsset(added, alt)
     }
 
     private fun replay(
         context: WriteContext,
         record: OperationRecord,
     ): UploadedAsset {
-        // An asset can move. Its ID, bytes and origin stay the same, but access follows its current space.
+        // 첨부는 옮겨질 수 있다. ID·바이트·출처는 그대로지만 접근 권한은 지금 속한 스페이스를 따른다.
         val id = AssetId(record.target)
         val asset =
             assets.findByIdForUpdate(id)?.takeIf { context.access.sees(it.spaceId) } ?: throw AssetNotFoundException("original upload")

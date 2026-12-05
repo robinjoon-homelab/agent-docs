@@ -1,5 +1,6 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence
 
+import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.Join
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.ResultRow
@@ -75,6 +76,20 @@ internal object RevisionRows {
             name(row),
         )
     }
+
+    // change(row)가 읽는 열이다. 본문 없이 변경 정보만 읽을 때 이 열만 고른다.
+    val changeColumns: List<Column<*>> =
+        DocumentRevisionsTable.actor.columns +
+            listOf(
+                DocumentRevisionsTable.changeSource,
+                DocumentRevisionsTable.codeReferences,
+                DocumentRevisionsTable.importProvenance,
+                DocumentRevisionsTable.summary,
+                DocumentRevisionsTable.changedBlocks,
+                DocumentRevisionsTable.createdAt,
+                DocumentRevisionsTable.updatedAt,
+                DocumentRevisionsTable.kind,
+            )
 
     fun change(row: ResultRow): RevisionChange =
         RevisionChange

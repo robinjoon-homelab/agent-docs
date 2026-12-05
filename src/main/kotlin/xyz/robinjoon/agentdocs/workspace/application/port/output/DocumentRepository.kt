@@ -4,6 +4,7 @@ import xyz.robinjoon.agentdocs.workspace.application.model.DocumentFilter
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentListing
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentLocation
+import xyz.robinjoon.agentdocs.workspace.application.model.PendingRevision
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
@@ -33,16 +34,28 @@ interface DocumentRepository {
         amended: Boolean,
     ): Document
 
-    fun pending(id: DocumentId): Revision?
+    // 확정 전 리비전을 본문 없이 읽는다.
+    fun pending(id: DocumentId): PendingRevision?
 
     fun savePending(
         document: Document,
         revision: Revision,
     ): Document
 
-    fun confirmPending(document: Document): Document
+    // 잠근 문서의 확정 전 리비전을 확정한다. 그 리비전이 아직 확정 전일 때만 문서의 현재 리비전을 올린 문서를
+    // 돌려주고, 그사이 다른 쓰기가 먼저 확정했으면 받은 문서를 그대로 돌려준다. 본문은 읽지도 다시 쓰지도 않는다.
+    fun confirmPending(
+        document: Document,
+        pending: PendingRevision,
+    ): Document
 
-    fun expiredPending(now: Instant): List<DocumentId>
+    // 만료된 확정 전 리비전이 있는 문서를 문서 ID 순서로, after 다음부터 최대 limit개 돌려준다. after가 null이면
+    // 처음부터 본다. 잠그지 않고 읽으므로 호출자는 문서를 잠근 뒤 다시 확인해야 한다.
+    fun expiredPending(
+        now: Instant,
+        after: DocumentId?,
+        limit: Int,
+    ): List<DocumentId>
 
     fun lockTrashedUnder(
         space: SpaceId,
@@ -63,10 +76,20 @@ interface DocumentRepository {
     // 트랜잭션이 끝날 때까지 문서를 잠가, 한 문서의 쓰기가 하나씩 차례로 적용되게 한다.
     fun findByIdForUpdate(id: DocumentId): Document?
 
+    // findByIdForUpdate와 같지만, 다른 트랜잭션이 이미 잠근 문서는 기다리지 않고 null을 돌려준다.
+    fun lockIfFree(id: DocumentId): Document?
+
     fun findByPath(
         space: SpaceId,
         path: DocumentPath,
     ): Document?
+
+    // 그 경로들을 쓰고 있는 휴지통 밖 문서의 ID를 한 번에 찾는다. 잠그지 않고 본문도 읽지 않는다. 아무도 쓰지 않는
+    // 경로는 결과에 없다.
+    fun liveIdsAt(
+        space: SpaceId,
+        paths: Collection<DocumentPath>,
+    ): Map<DocumentPath, DocumentId>
 
     // 주어진 경로에 있는 휴지통 밖 문서를 잠가서 돌려준다. 어떤 문서 아래에 쓰려면 먼저 그 문서를 잠그므로, 다른
     // 쓰기가 옮기거나 휴지통에 넣고 있는 상위 문서 아래에는 아무것도 추가되지 않는다.

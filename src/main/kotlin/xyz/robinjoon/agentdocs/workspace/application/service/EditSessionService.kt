@@ -127,8 +127,13 @@ class EditSessionService(
         return EditStatistics.of(sessions.list(document).map { expired(it) })
     }
 
+    // 쉬는 시간 한도를 넘긴 후보만 읽어 한 번에 EXPIRY_BATCH개까지 닫는다. 남은 후보는 다음 주기가 이어서 닫는다.
+    // 닫히기 전에도 통계와 세션 쓰기는 읽은 세션의 만료를 직접 계산하므로 결과가 같다. 범위는 사람 입력 기록처럼
+    // 이름순으로 잠가 교착을 피하고, 그사이 활동이 들어왔을 수 있어 잠근 뒤 다시 확인한다.
     override fun expire() {
-        for (candidate in sessions.opened().sortedBy { it.target.scope }) {
+        val now = clock.instant()
+        val candidates = sessions.idleOpened(now.minus(EditSession.humanIdle), now.minus(EditSession.agentIdle), EXPIRY_BATCH)
+        for (candidate in candidates.sortedBy { it.target.scope }) {
             sessions.lock(candidate.target.scope)
             val current = sessions.find(candidate.id) ?: continue
             if (current.expired(clock.instant())) sessions.save(expired(current))
@@ -169,4 +174,8 @@ class EditSessionService(
         context: WriteContext,
         action: String,
     ): String = "$action:${context.operationId ?: throw InvalidRequestException("opId is required")}"
+
+    private companion object {
+        const val EXPIRY_BATCH = 100
+    }
 }

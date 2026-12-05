@@ -10,6 +10,7 @@ import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestExcepti
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationRecord
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationResultState
 import xyz.robinjoon.agentdocs.workspace.application.model.PatchedDesignTarget
+import xyz.robinjoon.agentdocs.workspace.application.model.PendingRevision
 import xyz.robinjoon.agentdocs.workspace.application.model.RevisionLabel
 import xyz.robinjoon.agentdocs.workspace.application.model.SpaceReference
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
@@ -166,7 +167,7 @@ class DocumentService(
         val header = headerWith(document.header, change)
         val content = Content(header, document.blocks)
         if (header.path == document.header.path) return remember(context, HEADER, write(context, document, content, WriteMode.TYPING))
-        // A new path takes the documents under it along and needs a parent there, so it is checked whole first.
+        // 새 경로로는 아래 문서도 함께 가고 그곳에 상위 문서도 있어야 하므로, 쓰기 전에 전체를 먼저 확인한다.
         val moves = tree.planMove(document, header.path)
         val parents = tree.fillParents(context, document.spaceId, header.path)
         val written = write(context, document, content, WriteMode.TYPING)
@@ -186,7 +187,7 @@ class DocumentService(
         return remember(context, Transition.TRASH.operation, written.copy(related = tree.trashAlong(context, document, now)))
     }
 
-    // Brings back the documents trashed together with this one, and the parents it needs.
+    // 이 문서와 함께 휴지통에 들어간 문서와, 필요한 상위 문서를 함께 되살린다.
     @Transactional
     override fun untrash(
         context: WriteContext,
@@ -209,7 +210,7 @@ class DocumentService(
         id: DocumentId,
     ) {
         Permissions.requireOwner(context.access, "deleting a document permanently")
-        // The document is gone after the first attempt, so a retry has nothing left to answer with.
+        // 첫 시도에서 문서가 사라지므로 재시도에는 돌려줄 결과가 남아 있지 않다.
         journal.replayed(context, PURGE)?.let {
             if (it.state == OperationResultState.REMOVED) throw ResultRemovedException(it)
             if (it.state != OperationResultState.COMPLETED) throw LegacyOperationException(it)
@@ -224,7 +225,7 @@ class DocumentService(
         documents.delete(id)
         journal.record(context, "document.purged", subjectOf(document), "${document.header.title}: 영구 삭제")
         tree.purgeAlong(context, together)
-        // Thread deletion waits for in-flight writers before their copied results are removed.
+        // 스레드를 지울 때는 진행 중인 쓰기를 기다린 뒤 그 쓰기가 복사해 둔 결과를 지운다.
         journal.removeDocumentResults(deletingSpaces)
         journal.remember(context, OperationRecord(PURGE, id.value, null, state = OperationResultState.COMPLETED))
     }
@@ -363,7 +364,7 @@ class DocumentService(
         return DocumentWrite(saved, saved.revision, emptyList(), amended = false, unchanged = false)
     }
 
-    // A write that changes nothing adds no revision.
+    // 아무것도 바꾸지 않는 쓰기는 리비전을 더하지 않는다.
     private fun write(
         context: WriteContext,
         document: Document,
@@ -376,7 +377,7 @@ class DocumentService(
         val latest = documents.pending(document.id)
         val typing = mode.groupsInput(context)
         val continues = typing && latest != null && pending.continues(latest, context.access.actor, now)
-        val current = if (continues || latest == null) document else pending.confirm(document)
+        val current = if (continues) document else pending.confirm(document, latest)
         if (next.blocks == current.blocks && next.header == current.header) return unchanged(current).copy(designWarnings = warnings)
         val changes = BlockDiff.between(current.blocks, next.blocks)
         if (typing) return type(context, current, next, if (continues) latest else null).copy(designWarnings = warnings)
@@ -394,7 +395,7 @@ class DocumentService(
         context: WriteContext,
         document: Document,
         next: Content,
-        latest: Revision?,
+        latest: PendingRevision?,
     ): DocumentWrite {
         val now = journal.now()
         val edited = document.amend(next.header, next.blocks, now)
@@ -434,20 +435,21 @@ class DocumentService(
                 ?.origin
                 ?.actor
                 ?.isSameAuthorAs(context.access.actor) == true
-        val confirmed = if (owned && edit.version == baseVersion) pending.confirm(document) else document
+        val confirmed = if (owned && edit.version == baseVersion) pending.confirm(document, edit) else document
         return remember(context, FINALIZE, unchanged(confirmed))
     }
 
+    override fun expiredEdits(after: DocumentId?): List<DocumentId> = documents.expiredPending(journal.now(), after, EXPIRED_EDIT_BATCH)
+
+    // 문서마다 트랜잭션을 따로 열어, 만료된 문서의 잠금을 한꺼번에 오래 쥐지 않고 한 문서의 실패가 다른 문서의 확정을
+    // 되돌리지 않게 한다. 후보를 고른 뒤 작성자가 더 입력했을 수 있어, 잠근 뒤 확정 전 리비전을 다시 읽고 만료를 다시
+    // 확인한다. 사람이 편집 중이라 문서가 잠겨 있으면 기다리지 않고 넘겨, 확정 작업이 잠금 대기로 밀리지 않게 한다.
     @Transactional
-    override fun finalizeExpiredEdits(): Int {
+    override fun finalizeExpiredEdit(id: DocumentId): Boolean {
         val now = journal.now()
-        val expired = documents.expiredPending(now)
-        expired.forEach { id ->
-            val document = documents.findByIdForUpdate(id) ?: return@forEach
-            val edit = documents.pending(id) ?: return@forEach
-            if (pending.expired(edit, now)) pending.confirm(document)
-        }
-        return expired.size
+        val document = documents.lockIfFree(id) ?: return false
+        val edit = documents.pending(id)?.takeIf { pending.expired(it, now) } ?: return false
+        return pending.confirm(document, edit).revision > document.revision
     }
 
     private fun headerWith(
@@ -505,7 +507,7 @@ class DocumentService(
         return snapshot
     }
 
-    // Recheck current access, then replay only the captured result. Legacy keys never reapply writes.
+    // 현재 접근 권한을 다시 확인한 뒤 저장해 둔 결과만 돌려준다. 예전 형식의 키로는 쓰기를 다시 적용하지 않는다.
     private fun replay(
         access: Access,
         record: OperationRecord,
@@ -535,7 +537,7 @@ class DocumentService(
         val header: DocumentHeader,
         val blocks: List<Block>,
     ) {
-        // Changes to the high-water screen number have their own block hash and must enter the revision diff.
+        // 지금까지 쓴 가장 큰 화면 번호가 바뀌면 그 블록 해시도 바뀌므로 리비전 차이에 넣어야 한다.
         fun normalizedDesign(previous: List<Block>): Content =
             if (blocks === previous ||
                 blocks.firstOrNull() !is FlowDesignBlock
@@ -557,6 +559,9 @@ class DocumentService(
         const val RESTORE = "document.restore"
         const val PURGE = "document.purge"
         const val FINALIZE = "document.finalize"
+
+        // 한 주기에 확정할 문서 수다. 남은 문서는 다음 주기가 이어서 확정한다.
+        const val EXPIRED_EDIT_BATCH = 100
         val trashRetention: Duration = Duration.ofDays(30)
     }
 }
