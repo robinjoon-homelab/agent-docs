@@ -144,7 +144,7 @@ class ThreadService(
         return remembered(context, OperationRecord(DELETE_COMMENT, comment.value, null), viewOf(saved, document))
     }
 
-    // Everything is applied to the thread before it is saved once, so a refused status keeps the old anchor too.
+    // 모든 변경을 스레드에 적용한 뒤 한 번만 저장한다. 그래서 상태 변경이 거부되면 앵커도 이전 값을 유지한다.
     @Transactional
     override fun change(
         context: WriteContext,
@@ -174,15 +174,15 @@ class ThreadService(
         return remembered(context, OperationRecord(CHANGE, thread.value, null), viewOf(saved, document))
     }
 
-    // One activity log entry for a part of a thread change.
+    // 스레드 변경의 한 부분을 기록하는 활동 로그 항목이다.
     private class Entry(
         val kind: String,
         val summary: String,
         val revision: Int?,
     )
 
-    // A person who may comment but not edit the space resolves only their own threads. Agents keep their own rule in
-    // the thread: they never resolve a thread a person opened.
+    // 스페이스에 댓글은 달 수 있지만 편집은 못 하는 사람은 자기 스레드만 해결할 수 있다. 에이전트 규칙은 스레드
+    // 도메인에 따로 있으며, 에이전트는 사람이 연 스레드를 절대 해결하지 않는다.
     private fun statusChanged(
         thread: CommentThread,
         status: ThreadStatus,
@@ -255,8 +255,8 @@ class ThreadService(
         val target = documents.findById(document)?.takeIf { access.sees(it.spaceId) } ?: throw DocumentNotFoundException(document)
         val views = threads.findByDocument(target.id).map { viewOf(it, target) }
         if (!flowTargets || target.header.type != "flow") return views
-        val cache = HashMap<Pair<DocumentId, Int>, List<Block>>()
-        return views.map { withFlowTarget(it, target, cache) }
+        val targets = FlowCommentTargets(revisions)
+        return views.map { targets.of(it, target) }
     }
 
     override fun query(
@@ -272,16 +272,16 @@ class ThreadService(
                 ).filter { access.sees(it.location.spaceId) }
         val byId = documents.findByIds(found.map { it.location.documentId }.distinct()).associateBy { it.id }
         val spacesById = spaces.findByIds(byId.values.map { it.spaceId }.toSet()).associateBy { it.id }
-        val flowRevisions = HashMap<Pair<DocumentId, Int>, List<Block>>()
+        val targets = FlowCommentTargets(revisions)
         return found.mapNotNull { thread ->
             val document = byId[thread.location.documentId] ?: return@mapNotNull null
             spacesById[document.spaceId]?.let { contextualView(thread, document, it) }?.let { view ->
-                if (!query.flowTargets || document.header.type != "flow") view else withFlowTarget(view, document, flowRevisions)
+                if (!query.flowTargets || document.header.type != "flow") view else targets.of(view, document)
             }
         }
     }
 
-    // The thread, then the document it belongs to, after checking the caller may comment there.
+    // 호출자가 그곳에 댓글을 달 수 있는지 확인한 뒤 스레드와 그 스레드가 속한 문서를 차례로 잠가 돌려준다.
     private fun lockThread(
         access: Access,
         id: ThreadId,
@@ -290,7 +290,7 @@ class ThreadService(
         return thread to commentable(access, thread)
     }
 
-    // Read the immutable document identity first; acquire both write locks in document-to-thread order.
+    // 바뀌지 않는 문서 식별 정보를 먼저 읽고, 두 쓰기 잠금을 문서, 스레드 순서로 잡는다.
     private fun lockForAnchor(
         access: Access,
         id: ThreadId,
@@ -350,7 +350,7 @@ class ThreadService(
         if (items.isNotEmpty()) inbox.addAll(items)
     }
 
-    // Recheck current access before replaying the first result. Legacy rows have no snapshot.
+    // 첫 결과를 다시 돌려주기 전에 현재 접근 권한을 다시 확인한다. 예전 행에는 스냅숏이 없다.
     private fun replay(
         access: Access,
         record: OperationRecord,
@@ -374,7 +374,7 @@ class ThreadService(
         return view
     }
 
-    // A deleted comment still has an author; a successful delete retry must remain replayable.
+    // 삭제된 댓글에도 작성자는 남는다. 성공한 삭제를 재시도해도 같은 결과를 다시 돌려줄 수 있어야 한다.
     private fun requireAuthor(
         access: Access,
         thread: CommentThread,
@@ -396,7 +396,7 @@ class ThreadService(
         return ThreadView(thread, AnchorResolver.resolve(anchor, document.blocks, anchoredText(thread, anchor)), null)
     }
 
-    // The block's text in the revision the anchor was placed on, read only for a quote that is no longer found.
+    // 앵커를 단 리비전에서 그 블록의 텍스트를 돌려준다. 인용문을 더는 찾을 수 없을 때만 읽는다.
     private fun anchoredText(
         thread: CommentThread,
         anchor: Anchor.Text,
@@ -407,29 +407,6 @@ class ThreadService(
             ?.blocks
             ?.firstOrNull { it.id == anchor.blockId }
             ?.plainText()
-
-    private fun withFlowTarget(
-        view: ThreadView,
-        document: Document,
-        cache: MutableMap<Pair<DocumentId, Int>, List<Block>>,
-    ): ThreadView {
-        val key = document.id to view.thread.location.anchoredRevision
-        val earlier =
-            cache.getOrPut(key) {
-                revisions
-                    .find(key.first, key.second)
-                    ?.content
-                    ?.blocks
-                    .orEmpty()
-            }
-        val target =
-            xyz.robinjoon.agentdocs.workspace.domain.thread.FlowAnchorTarget.of(
-                view.thread.location.anchor,
-                earlier,
-                document.blocks,
-            )
-        return view.copy(target = target, targetVersion = document.version)
-    }
 
     private fun contextualView(
         thread: CommentThread,

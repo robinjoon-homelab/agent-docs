@@ -21,8 +21,8 @@ spring:
   mvc:
     problemdetails:
       enabled: true
-  # The jar stamps every entry with the same date, so Last-Modified would let a browser keep an old index.html that
-  # points at assets a release removed. Unhashed static files are fetched again on every load instead.
+  # jar는 모든 항목에 같은 날짜를 찍는다. 그래서 Last-Modified를 쓰면 브라우저가 릴리스에서 지운 파일을 가리키는 예전
+  # index.html을 계속 쓸 수 있다. 대신 해시가 붙지 않은 정적 파일은 매번 다시 받는다.
   web:
     resources:
       cache:
@@ -47,12 +47,16 @@ spring:
 server:
   port: ${PORT:8080}
   shutdown: graceful
+  # 앱 앞단에는 압축하는 곳이 없고, 흐름 문서의 JSON은 압축하면 몇 배로 줄어든다. 기본 MIME 목록은 JSON, HTML,
+  # 스크립트를 포함하지만 text/event-stream은 빠져 있어서 문서 이벤트는 여전히 생기는 즉시 나간다.
+  compression:
+    enabled: true
 
 management:
   endpoints:
     web:
       exposure:
-        # metrics is for the owner only; see SecurityConfig.
+        # metrics는 소유자만 볼 수 있다. 자세한 규칙은 SecurityConfig에 있다.
         include: health,info,metrics
   endpoint:
     health:
@@ -65,9 +69,9 @@ management:
     readinessstate:
       enabled: true
 
-# The owner is the GitHub login allowed to sign in with full rights; the application refuses to start without one.
-# members may sign in and see only the spaces they were invited to; an owner's space invitation also lets its login
-# sign in. public-url is the address MCP clients and browsers use.
+# owner는 모든 권한으로 로그인할 수 있는 GitHub 로그인 이름이며, 없으면 애플리케이션이 시작하지 않는다. members는
+# 로그인할 수 있지만 초대받은 스페이스만 본다. 소유자가 스페이스에 초대한 로그인 이름도 로그인할 수 있다. public-url은
+# MCP 클라이언트와 브라우저가 쓰는 주소다.
 agent-docs:
   public-url: ${AGENT_DOCS_PUBLIC_URL:http://localhost:8080}
   owner: ${AGENT_DOCS_OWNER:}

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.agentAccess
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.document
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.documentId
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.head
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.now
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.otherSpaceId
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.ownerAccess
@@ -44,6 +45,7 @@ class SearchServiceTest {
         every { catalog.documents(setOf(spaceId, otherSpaceId), "재시도", 50) } returns listOf(documentId)
         every { catalog.comments(setOf(spaceId, otherSpaceId), "재시도", 50) } returns listOf(CommentMatch(documentId, thread, "재시도 간격은?"))
         every { documents.findByIds(listOf(documentId)) } returns listOf(retry)
+        every { documents.findHeads(listOf(documentId)) } returns listOf(head(retry))
 
         val hits = service.search(ownerAccess, " 재시도 ", null, allSpaces = true)
 
@@ -60,6 +62,7 @@ class SearchServiceTest {
         every { catalog.documents(setOf(otherSpaceId), "x", 50) } returns emptyList()
         every { catalog.comments(setOf(otherSpaceId), "x", 50) } returns emptyList()
         every { documents.findByIds(emptyList()) } returns emptyList()
+        every { documents.findHeads(emptyList()) } returns emptyList()
 
         assertThat(service.search(agentAccess(Permission.READ, setOf(otherSpaceId)), "x", null)).isEmpty()
         assertThat(service.search(agentAccess(Permission.READ, emptySet()), "x", null)).isEmpty()
@@ -105,7 +108,8 @@ class SearchServiceTest {
         every { catalog.titles(setOf(spaceId), "재시도", 20) } returns listOf(documentId)
         every { documents.findByIds(listOf(documentId, hiddenDocId)) } returns listOf(archivedDoc)
         every { documents.findByIds(listOf(documentId)) } returns listOf(archivedDoc)
-        every { documents.findByIds(emptyList()) } returns emptyList()
+        every { documents.findHeads(listOf(documentId)) } returns listOf(head(archivedDoc))
+        every { documents.findHeads(emptyList()) } returns emptyList()
 
         val ownerHits = service.search(ownerAccess, "재시도", null, allSpaces = true)
         val ownerTitles = service.titles(ownerAccess, "재시도")

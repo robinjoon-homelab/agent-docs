@@ -16,14 +16,14 @@ const clock: Clock = { now: () => new Date('2026-10-18T10:00:00Z') };
 class FakeDocumentServer implements Partial<DocumentGateway> {
   doc: AgentDocument;
   failNext = false;
-  /** Input traces of metadata writes the server accepted, as its statistics would count them. */
+  /** 서버가 받아들인 메타데이터 쓰기의 입력 기록을 서버 통계가 세는 방식대로 모은다. */
   traces: InputTraceBatch[] = [];
 
   constructor(doc: AgentDocument) {
     this.doc = doc;
   }
 
-  /** Simulates an agent edit that lands on the server first. */
+  /** 에이전트 편집이 먼저 서버에 반영된 상황을 흉내 낸다. */
   agentWrites(change: Omit<Partial<AgentDocument>, 'blocks'> & { blocks?: Block[] }): void {
     const blocks = change.blocks ?? this.doc.blocks.map(withoutHash);
     this.doc = {
@@ -57,7 +57,7 @@ class FakeDocumentServer implements Partial<DocumentGateway> {
     });
   };
 
-  /** Stale metadata changes conflict only when the same field changed since the base revision. */
+  /** 버전이 뒤처진 메타데이터 변경은 기준 리비전 이후 같은 필드가 바뀌었을 때만 충돌한다. */
   patch = (
     _id: string,
     baseVersion: number,
@@ -455,6 +455,37 @@ describe('remote refresh preserves debounce input', () => {
     server.get = () => Promise.resolve(document({ id: 'different', version: 20, title: 'wrong' }));
     await session.refreshRemote();
     expect(session.getState()).toEqual(initial);
+  });
+
+  it('merges a document its caller already read and drops one the session has moved past', async () => {
+    const server = new FakeDocumentServer(document({ blocks: [stored(paragraph(A, 'base'))] }));
+    const session = open(server);
+    server.agentWrites({ blocks: [paragraph(A, 'remote')] });
+    const read = server.doc;
+    server.get = () =>
+      Promise.reject(new ApiError('network', 0, 'a read document is merged without asking again'));
+    await session.refreshRemote({ document: read, current: () => true });
+    expect(session.currentBlocks()).toEqual([paragraph(A, 'remote')]);
+    expect(session.getState()).toMatchObject({
+      version: read.version,
+      revision: read.revision,
+      errorMessage: null,
+    });
+
+    await session.saveContent([paragraph(A, 'own')]);
+    const unconfirmed = server.doc;
+    await session.finalize();
+    const confirmed = session.getState();
+    expect(confirmed.revision).toBe(unconfirmed.revision + 1);
+    await session.refreshRemote({ document: unconfirmed, current: () => true });
+    await session.refreshRemote({ document: read, current: () => true });
+    expect(session.getState()).toEqual(confirmed);
+    expect(session.currentBlocks()).toEqual([paragraph(A, 'own')]);
+
+    server.agentWrites({ blocks: [paragraph(A, 'later remote')] });
+    await session.refreshRemote({ document: server.doc, current: () => false });
+    expect(session.getState()).toEqual(confirmed);
+    expect(session.currentBlocks()).toEqual([paragraph(A, 'own')]);
   });
 
   it('never makes a remote version eligible for this tabs finalization', async () => {

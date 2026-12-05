@@ -11,6 +11,7 @@ import xyz.robinjoon.agentdocs.workspace.adapter.outbound.tokenization.O200kMark
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.agentAccess
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.document
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.documentId
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.head
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.now
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.owner
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.ownerAccess
@@ -156,7 +157,7 @@ class DocumentQueryServiceTest {
     @Test
     fun `history lists revisions with the threads they answered`() {
         val thread = ThreadId(UUID.randomUUID())
-        every { documents.findById(documentId) } returns document(blocks, revision = 2)
+        every { documents.findHead(documentId) } returns head(document(blocks, revision = 2))
         every { threads.linksByRevision(documentId) } returns mapOf(2 to listOf(thread))
         every { revisions.list(documentId, RevisionFilter(null, null, null)) } returns
             listOf(
@@ -171,7 +172,7 @@ class DocumentQueryServiceTest {
 
     @Test
     fun `a document in a space the caller cannot see is not found`() {
-        every { documents.findById(documentId) } returns document(blocks, revision = 2)
+        every { documents.findHead(documentId) } returns head(document(blocks, revision = 2))
 
         assertThatThrownBy {
             service.revision(agentAccess(Permission.READ, emptySet()), documentId, 1)

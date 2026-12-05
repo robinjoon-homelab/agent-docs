@@ -7,6 +7,7 @@ import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationKey
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationRecord
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationResultState
+import xyz.robinjoon.agentdocs.workspace.application.model.RevisionFilter
 import xyz.robinjoon.agentdocs.workspace.application.model.RevisionLabel
 import xyz.robinjoon.agentdocs.workspace.domain.document.ChangeSource
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.ChangeOrigin
@@ -50,6 +51,35 @@ class RevisionMetadataPersistenceTest {
         ).isEqualTo("Review")
         database.inTransaction { documents.nameRevision(document.id, 1, null) }
         assertThat(database.inTransaction { revisions.find(document.id, 1) }).isEqualTo(revision)
+    }
+
+    @Test
+    fun `history names each revision it lists and keeps the unnamed ones`() {
+        val first = PersistenceFixtures.document(space.id, "two", listOf(PersistenceFixtures.paragraph("block1", "one")))
+        val second =
+            first.revise(
+                first.header,
+                listOf(PersistenceFixtures.paragraph("block1", "two")),
+                PersistenceFixtures.at.plusSeconds(1),
+            )
+        val third =
+            second.revise(
+                second.header,
+                listOf(PersistenceFixtures.paragraph("block1", "three")),
+                PersistenceFixtures.at.plusSeconds(2),
+            )
+        database.inTransaction {
+            documents.add(first, PersistenceFixtures.revisionOf(first))
+            listOf(second, third).forEach { documents.update(it, PersistenceFixtures.revisionOf(it), amended = false) }
+            documents.nameRevision(first.id, 1, "Draft")
+            documents.nameRevision(first.id, 3, "Final")
+        }
+
+        val listed = database.inTransaction { revisions.list(first.id, RevisionFilter(null, null, null)) }
+
+        assertThat(listed.map { it.number to it.name }).containsExactly(3 to "Final", 2 to null, 1 to "Draft")
+        assertThat(database.inTransaction { revisions.find(first.id, 2) }?.name).isNull()
+        assertThat(database.inTransaction { revisions.find(first.id, 3) }?.name).isEqualTo("Final")
     }
 
     @Test

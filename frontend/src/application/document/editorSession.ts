@@ -15,39 +15,51 @@ export type InputBatch = { readonly trace: InputTraceBatch; accepted(): void; un
 export type InputKind = 'body' | keyof DocumentMeta;
 
 /**
- * Drawing input frozen at the moment the user pressed save. It rides only with the content save that holds that
- * drawing (and its retries); input drawn afterwards waits for the next drawing save.
+ * 사용자가 저장을 누른 순간 고정한 그리기 입력이다. 그 그림을 담은 본문 저장과 그 재시도에만 함께 보내고, 그 뒤에
+ * 그린 입력은 다음 그림 저장 때 보낸다.
  */
 export type InputReservation = { readonly id: string };
 
-/** The drawing block a reservation's input made: its block id and the asset pair it was given. */
+/** 예약된 입력이 만든 그림 블록으로, 블록 ID와 그 블록이 받은 첨부 쌍(SVG와 장면)을 담는다. */
 export type DrawingPlacement = {
   readonly blockId: string;
   readonly svgAssetId: string;
   readonly sceneAssetId: string;
 };
 
-/** Input of one open drawing dialog, kept apart from the body so an earlier body save cannot adopt it. */
+/** 열려 있는 그리기 창 하나의 입력이다. 먼저 나간 본문 저장이 이 입력을 가져가지 않도록 본문과 따로 둔다. */
 export type DrawingInputRecorder = {
-  /** A real scene change at `at`; view moves, zoom, selection and the initial normalization are not input. */
+  /**
+   * `at` 시각에 일어난 실제 장면 변경을 기록한다. 화면 이동, 확대·축소, 선택, 처음의 정규화는 입력으로 치지 않는다.
+   */
   mark(drawingKey: string, at: Date): void;
-  /** Freezes what was recorded so far, or null when nothing was. */
+  /** 지금까지 기록한 입력을 고정한다. 기록이 없으면 null을 돌려준다. */
   reserve(drawingKey: string): InputReservation | null;
-  /** Drops that dialog's input that never reached a successful save. */
+  /** 그 창의 입력 가운데 저장에 성공하지 못한 것을 버린다. */
   discard(drawingKey: string): void;
 };
 
 /**
- * Drawing input frozen for one placement. It rides with a content save only while the body sent holds that block with
- * that pair, so a drawing that was removed, or replaced by the other side of a conflict, never lends its time.
+ * 그림 블록 하나에 묶어 고정한 그리기 입력이다. 보내는 본문에 그 블록이 같은 첨부 쌍으로 있을 때만 본문 저장에 함께
+ * 싣는다. 그래서 지워졌거나 충돌에서 상대편 내용으로 바뀐 그림의 입력 시간은 저장에 실리지 않는다.
  */
 export type DrawingInput = { readonly reservation: InputReservation; readonly placement: DrawingPlacement };
 
 export type ContentSaveOptions = { readonly drawingInput?: DrawingInput };
 
+/**
+ * 호출자가 먼저 읽어서 넘긴 문서다. 앞선 저장들 뒤에서 대기열을 기다리므로, 실제로 상태를 바꿀 차례가 됐을 때
+ * 호출자가 더는 원하지 않으면(권한 철회, 새 요청 시작) 버린다. 그사이 이 탭이 같은 버전의 더 뒤 리비전을 확인했을
+ * 때도 버린다.
+ */
+export type RemoteRead = { readonly document: AgentDocument; readonly current: () => boolean };
+
 export type SaveStatus = 'saved' | 'pending' | 'saving' | 'conflict' | 'error';
 
-/** How the last queued save ended, for callers that must not continue on unsaved content. */
+/**
+ * 대기열의 마지막 저장이 어떻게 끝났는지 알려 준다. 저장되지 않은 내용으로 다음 단계를 진행하면 안 되는 호출자가
+ * 쓴다.
+ */
 export type SaveOutcome = 'saved' | 'conflict' | 'error';
 
 export type EditorSessionState = {
@@ -62,9 +74,7 @@ export type EditorSessionState = {
   readonly revisionNameSuggestion: number | null;
 };
 
-/**
- * A rebased body for the editor. Apply it only to blocks unchanged since `submitted`.
- */
+/** 새 기준 위에 다시 얹어 편집기에 넘기는 본문이다. `submitted` 이후 바뀌지 않은 블록에만 적용한다. */
 export type ServerMerge = { readonly submitted: readonly Block[]; readonly server: readonly Block[] };
 
 type WriteAccessChange = { revoked: RevocationReason } | { permission: Permission };
@@ -107,10 +117,9 @@ function errorText(error: unknown, fallback: string): string {
 }
 
 /**
- * Autosave session for one open document. Every request carries the version this client last saw,
- * requests run one at a time, and content saves are coalesced so only the newest block list is sent.
- * Stale writes are merged here against the current document before retrying.
- * On a conflict the user's input is kept and saving pauses until the user picks a side per block.
+ * 열린 문서 하나의 자동 저장 세션이다. 모든 요청은 이 클라이언트가 마지막으로 본 버전을 함께 보내고, 요청은 한 번에
+ * 하나씩 실행한다. 본문 저장은 합쳐서 최신 블록 목록만 보낸다. 버전이 뒤처진 쓰기는 재시도하기 전에 여기서 현재
+ * 문서와 병합한다. 충돌이 나면 사용자 입력을 지키고, 사용자가 블록마다 어느 쪽을 쓸지 고를 때까지 저장을 멈춘다.
  */
 export class DocumentEditorSession {
   private readonly gateway: DocumentGateway;
@@ -124,9 +133,9 @@ export class DocumentEditorSession {
     null;
   private bodyBatch: InputBatch | null = null;
   private bodyBatchReservations: readonly InputReservation[] = [];
-  /** Drawing input waiting for a successful save of a body that holds its placement. */
+  /** 자기 그림 블록을 담은 본문이 저장에 성공하기를 기다리는 그리기 입력이다. */
   private drawingInputs: readonly DrawingInput[] = [];
-  /** Closed while the caller may not write: local input keeps building up and nothing is sent. */
+  /** 호출자가 쓸 수 없는 동안 닫혀 있다. 이때 로컬 입력은 계속 쌓이고 아무것도 보내지 않는다. */
   private writable = true;
   private inputSequence = 0;
   private bodyBatchSequence: number | null = null;
@@ -138,7 +147,7 @@ export class DocumentEditorSession {
   private savedMeta: DocumentMeta;
   private latest: readonly Block[] | null = null;
   private contentScheduled = false;
-  /** The user typed after the last request was sent (the editor's autosave delay may still be running). */
+  /** 마지막 요청을 보낸 뒤 사용자가 입력했다는 뜻이다. 편집기의 자동 저장 지연이 아직 진행 중일 수 있다. */
   private editedSinceSend = false;
   private chain: Promise<void> = Promise.resolve();
   private readonly listeners = new Set<() => void>();
@@ -173,7 +182,7 @@ export class DocumentEditorSession {
     return () => this.listeners.delete(listener);
   };
 
-  /** Called when the stored body changed under the editor; the editor applies it to untouched blocks. */
+  /** 편집 중에 저장된 본문이 바뀌면 호출한다. 편집기는 바뀐 본문을 손대지 않은 블록에만 적용한다. */
   readonly onServerMerge = (listener: (merge: ServerMerge) => void): (() => void) => {
     this.mergeListeners.add(listener);
     return () => this.mergeListeners.delete(listener);
@@ -196,7 +205,7 @@ export class DocumentEditorSession {
     }
     if (!this.isWritable()) return true;
     if (!isNotVisible(error)) return false;
-    // A write can fail for a missing related resource while the document still permits editing.
+    // 관련 리소스가 없어서 쓰기가 실패했어도 문서는 여전히 편집을 허용할 수 있다.
     try {
       const current = await this.gateway.get(this.documentId);
       if (current.permission !== undefined && !canEdit(current.permission)) {
@@ -207,12 +216,12 @@ export class DocumentEditorSession {
     } catch (failure) {
       if (isApiError(failure, 'unauthenticated')) this.closeWrites({ revoked: 'unauthenticated' });
       else if (isNotVisible(failure)) this.closeWrites({ revoked: 'not_found' });
-      // If access cannot be verified, keep the input available for recovery or retry.
+      // 권한을 확인할 수 없으면 복구나 재시도에 쓸 수 있게 입력을 남겨 둔다.
       return true;
     }
   }
 
-  /** `reservations` are drawing input to send with this batch; empty for metadata and bodies without a drawing. */
+  /** `reservations`는 이 배치와 함께 보낼 그리기 입력이다. 메타데이터나 그림이 없는 본문이면 비어 있다. */
   setInputBatches(
     source: (kinds: readonly InputKind[], reservations: readonly InputReservation[]) => InputBatch | null,
   ): void {
@@ -220,8 +229,8 @@ export class DocumentEditorSession {
   }
 
   /**
-   * Opens or closes server writes, for example when edit permission is taken away. Closing never drops local
-   * input; reopening sends nothing by itself, so the caller refreshes first and the next save goes out as usual.
+   * 서버 쓰기를 열거나 닫는다. 예를 들어 편집 권한을 잃으면 닫는다. 닫아도 로컬 입력은 버리지 않는다. 다시 열어도 그
+   * 자체로는 아무것도 보내지 않으므로, 호출자가 먼저 새로 읽은 뒤 다음 저장이 평소처럼 나간다.
    */
   setWritable(writable: boolean): void {
     const closing = this.writable && !writable;
@@ -237,7 +246,7 @@ export class DocumentEditorSession {
     return (this.latest !== null && !sameBlocks(this.latest, this.base)) || this.metaBases.size > 0;
   }
 
-  /** Capture the original field baseline before the header's debounce or blur. */
+  /** 헤더 입력의 디바운스나 포커스 해제보다 먼저 필드의 원래 기준값을 잡아 둔다. */
   markMetaEdited(patch: MetaPatch): void {
     for (const key of Object.keys(patch) as (keyof DocumentMeta)[]) {
       if (!this.metaBases.has(key))
@@ -265,17 +274,17 @@ export class DocumentEditorSession {
     });
   }
 
-  /** Blocks as the server last confirmed them. */
+  /** 서버가 마지막으로 확인한 블록이다. */
   baseBlocks(): readonly Block[] {
     return this.base;
   }
 
-  /** Blocks the user currently has, including unsaved edits. */
+  /** 사용자가 지금 가진 블록이다. 저장하지 않은 편집도 포함한다. */
   currentBlocks(): readonly Block[] {
     return this.latest ?? this.base;
   }
 
-  /** Waits until every queued request has finished and reports how the content ended up. */
+  /** 대기열의 요청이 모두 끝날 때까지 기다린 뒤 본문이 어떻게 저장됐는지 알려 준다. */
   async idle(): Promise<SaveOutcome> {
     await this.chain;
     if (this.state.status === 'conflict') return 'conflict';
@@ -283,7 +292,7 @@ export class DocumentEditorSession {
     return 'saved';
   }
 
-  /** Marks the document unsaved as soon as the user types, before the autosave delay runs out. */
+  /** 자동 저장 지연이 끝나기 전이라도 사용자가 입력하는 즉시 문서를 저장 전 상태로 표시한다. */
   markEdited(blocks?: readonly Block[]): void {
     this.inputSequence += 1;
     if (blocks !== undefined) this.latest = blocks;
@@ -318,7 +327,7 @@ export class DocumentEditorSession {
     return this.patchMeta(this.pendingMeta);
   }
 
-  /** Optimistic metadata change; rolled back to the last saved value when the server refuses it. */
+  /** 메타데이터를 낙관적으로 바꾼다. 서버가 거부하면 마지막으로 저장된 값으로 되돌린다. */
   patchMeta(patch: MetaPatch): Promise<boolean> {
     if (!Object.keys(patch).every((key) => this.metaBases.has(key as keyof DocumentMeta)))
       this.markMetaEdited(patch);
@@ -326,7 +335,8 @@ export class DocumentEditorSession {
       this.update({ meta: { ...this.state.meta, ...patch } });
       return Promise.resolve(false);
     }
-    // Share baseline cells: an earlier own success must advance already queued writes too.
+    // 기준값 객체는 복사하지 않고 공유한다. 앞서 보낸 자기 쓰기가 성공하면 이미 대기열에 있는 쓰기의 기준도 함께
+    // 갱신해야 하기 때문이다.
     const baselines = new Map(this.metaBases);
     const batch = this.inputBatch?.(Object.keys(patch) as (keyof DocumentMeta)[], []) ?? null;
     const input = { ...this.pendingMeta };
@@ -392,9 +402,9 @@ export class DocumentEditorSession {
   }
 
   /**
-   * Reads the stored header again after a change made elsewhere, such as a move in the sidebar that took this
-   * document along. A stored body that differs becomes the new base like a merged save. During a conflict nothing
-   * is read: resolving it reads the current document anyway.
+   * 다른 곳에서 문서를 바꾼 뒤에 호출하며, 저장된 헤더를 다시 읽는다. 사이드바에서 다른 문서를 옮기면서 이 문서도
+   * 따라 옮겨진 경우가 그 예다. 저장된 본문이 다르면 병합된 저장처럼 그 본문을 새 기준으로 삼는다. 충돌 중에는
+   * 아무것도 읽지 않는다. 충돌을 해결할 때 어차피 현재 문서를 읽기 때문이다.
    */
   async refreshMeta(): Promise<void> {
     try {
@@ -404,14 +414,19 @@ export class DocumentEditorSession {
     }
   }
 
-  refreshRemote(): Promise<void> {
+  /**
+   * 저장된 문서를 이 세션에 병합한다. 방금 문서를 읽은 호출자는 두 번 읽지 않도록 그 문서를 넘긴다. 넘긴 문서를
+   * 병합하지 않고 버리는 경우는 RemoteRead에 적어 두었다.
+   */
+  refreshRemote(read?: RemoteRead): Promise<void> {
     return this.enqueue(async () => {
       if (this.state.status === 'conflict') return;
-      const document = await this.gateway.get(this.documentId);
+      const document = read?.document ?? (await this.gateway.get(this.documentId));
       if (
         document.id !== this.documentId ||
         document.version < this.state.version ||
-        this.getState().status === 'conflict'
+        this.getState().status === 'conflict' ||
+        (read !== undefined && this.outlived(read))
       )
         return;
       const previousBase = this.base;
@@ -438,7 +453,7 @@ export class DocumentEditorSession {
     });
   }
 
-  /** Applies the user's choice per conflicting block and saves the merged result. */
+  /** 충돌한 블록마다 사용자가 고른 쪽을 적용하고 병합 결과를 저장한다. */
   async resolveConflicts(
     choices: ReadonlyMap<string, ConflictChoice>,
     orderChoice?: ConflictChoice,
@@ -449,8 +464,8 @@ export class DocumentEditorSession {
       needsChoice: false,
     };
     await this.enqueue(async () => {
-      // Writes can close after the call but before the queue gets here, or while the stored body is read: then
-      // nothing is read or replaced, and the conflict, its blocks and the base stay as they were.
+      // 호출한 뒤 대기열이 여기 오기 전에, 또는 저장된 본문을 읽는 동안 쓰기가 닫힐 수 있다. 그러면 아무것도 읽거나
+      // 바꾸지 않고, 충돌과 그 블록, 기준을 그대로 둔다.
       if (!this.isWritable()) return;
       const current = await this.gateway.get(this.documentId);
       if (!this.isWritable()) return;
@@ -493,7 +508,7 @@ export class DocumentEditorSession {
     return { blocks: merged, outcome };
   }
 
-  /** Takes the stored body as the new base and rebases edits that were not sent yet onto it. */
+  /** 저장된 본문을 새 기준으로 삼고, 아직 보내지 않은 편집을 그 위에 다시 얹는다. */
   private adopt(submitted: readonly Block[], server: readonly Block[]): void {
     this.base = server;
     const latest = this.latest;
@@ -533,13 +548,13 @@ export class DocumentEditorSession {
   private async flushContent(attempt = 0): Promise<void> {
     if (attempt === 0) this.contentScheduled = false;
     if (!this.writable) {
-      // A retry after a stale save is not sent once writes close; the input stays for after the refresh.
+      // 쓰기가 닫히면 버전이 뒤처져 실패한 저장의 재시도는 보내지 않는다. 입력은 새로 읽은 뒤에 쓰도록 남겨 둔다.
       if (attempt > 0) this.update({ status: 'pending' });
       return;
     }
     if (attempt === 0) this.editedSinceSend = false;
     const blocks = this.latest;
-    // Drawing input rides only with a body that holds its drawing exactly as it was saved.
+    // 그리기 입력은 그 그림을 저장한 그대로 담은 본문과만 함께 보낸다.
     const reservations =
       blocks === null
         ? []
@@ -566,7 +581,7 @@ export class DocumentEditorSession {
       const requestedVersion = this.contentBaseVersion;
       const result = await this.gateway.saveContent(this.documentId, requestedVersion, blocks, batch?.trace);
       if (result.kind === 'conflict') {
-        // Writes closed while this was in flight: keep the input and the batch, and let the caller refresh.
+        // 요청이 오가는 동안 쓰기가 닫혔다. 입력과 배치를 그대로 두고 호출자가 새로 읽게 한다.
         if (!this.isWritable()) {
           this.update({ status: 'pending' });
           return;
@@ -598,9 +613,9 @@ export class DocumentEditorSession {
   }
 
   /**
-   * The batch ended in a response that adopted or dropped it, and with it the drawing input it carried. Drawing input
-   * that was not sent stays while the editor still holds its drawing (a later save sends it); when the drawing is gone
-   * from the body too, its frozen input alone is dropped, leaving input drawn after it and other drawings' input.
+   * 서버 응답이 배치를 반영했거나 버렸으므로, 배치에 실려 있던 그리기 입력도 함께 처리가 끝난다. 보내지 않은 그리기
+   * 입력은 편집기에 그 그림이 남아 있는 동안 유지하고 다음 저장 때 보낸다. 본문에서도 그림이 사라졌으면 그 그림의
+   * 고정된 입력만 버리고, 그 뒤에 그린 입력과 다른 그림의 입력은 남긴다.
    */
   private settleBodyBatch(sent: readonly InputReservation[]): void {
     this.bodyBatch = null;
@@ -620,7 +635,7 @@ export class DocumentEditorSession {
       )?.unchanged();
   }
 
-  /** Pending editor input still belongs to the old body, even when metadata advanced the version. */
+  /** 메타데이터 저장으로 버전이 올라가도 대기 중인 편집기 입력은 여전히 이전 본문을 기준으로 한다. */
   private acceptDocumentBody(document: CurrentDocument): void {
     if (this.state.status !== 'saved') return;
     const server = document.blocks.map(withoutHash);
@@ -647,7 +662,7 @@ export class DocumentEditorSession {
             JSON.stringify(current[key]) || JSON.stringify(patch[key]) === JSON.stringify(current[key]),
       );
       if (!safe) throw error;
-      // The read made only to retry is no reason to write once writes closed: keep the draft, base and version.
+      // 재시도하려고 읽었을 뿐이므로 쓰기가 닫혔다면 쓸 이유가 없다. 초안, 기준, 버전을 그대로 둔다.
       if (!this.isWritable()) throw new Error(WRITES_CLOSED, { cause: error });
       this.acceptDocumentBody(current);
       this.savedMeta = metaOf(current);
@@ -711,7 +726,7 @@ export class DocumentEditorSession {
     return Math.max(0, 30_000 - (this.clock.now().getTime() - this.lastInputAt.getTime()));
   }
 
-  /** Confirms pending web input after all content requests have succeeded. */
+  /** 본문 요청이 모두 성공한 뒤 대기 중인 웹 입력을 확정한다. */
   finalize(): Promise<void> {
     if (!this.writable) return Promise.resolve();
     return this.enqueue(async () => {
@@ -732,6 +747,13 @@ export class DocumentEditorSession {
     });
   }
 
+  private outlived(read: RemoteRead): boolean {
+    const { document } = read;
+    return (
+      !read.current() || (document.version === this.state.version && document.revision < this.state.revision)
+    );
+  }
+
   private confirmedName(version: number, revision: number): number | null {
     const pending = this.pendingNameSuggestion;
     if (pending === null || version < pending.version || revision < pending.revision) return null;
@@ -739,7 +761,10 @@ export class DocumentEditorSession {
     return pending.revision;
   }
 
-  /** Edits arrived while the request was in flight (read after an await, so not narrowed away). */
+  /**
+   * 요청이 오가는 동안 편집이 들어왔는지 확인한다. await 뒤에 읽는 값이라 앞선 검사의 타입 좁히기에 걸리지 않게
+   * 메서드로 읽는다.
+   */
   private hasUnsentEdits(): boolean {
     return this.contentScheduled || this.editedSinceSend;
   }

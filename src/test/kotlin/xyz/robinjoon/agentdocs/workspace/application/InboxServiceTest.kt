@@ -9,6 +9,7 @@ import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.agent
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.agentAccess
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.document
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.documentId
+import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.head
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.now
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.ownerAccess
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.space
@@ -44,7 +45,7 @@ class InboxServiceTest {
         every { inbox.claim("robin", WorkspaceFixtures.ownerId) } returns 0
         every { inbox.list(WorkspaceFixtures.ownerId, true, 200, SpaceScope.AllSpaces) } returns
             listOf(kept, item(spaceId, deletedDocument))
-        every { documents.findByIds(listOf(documentId, deletedDocument)) } returns listOf(document(emptyList(), revision = 1))
+        every { documents.findHeads(listOf(documentId, deletedDocument)) } returns listOf(head(document(emptyList(), revision = 1)))
         every { spaces.findByIds(setOf(spaceId)) } returns listOf(space)
 
         val views = service.list(ownerAccess, unreadOnly = true)

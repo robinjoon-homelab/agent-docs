@@ -43,7 +43,7 @@ class ActivityServiceTest {
         } returns
             listOf(visible, outside)
         every { spaces.findByIds(setOf(spaceId)) } returns listOf(space)
-        every { documents.findByIds(emptyList()) } returns emptyList()
+        every { documents.findHeads(emptyList()) } returns emptyList()
 
         val feed = service.changesSince(agentAccess(Permission.READ, setOf(spaceId)), since, 50)
 
@@ -91,7 +91,7 @@ class ActivityServiceTest {
             emptyList()
         every { spaces.findByIds(setOf(spaceId)) } returns listOf(space)
         every { spaces.findByIds(emptySet()) } returns emptyList()
-        every { documents.findByIds(emptyList()) } returns emptyList()
+        every { documents.findHeads(emptyList()) } returns emptyList()
         val access = agentAccess(Permission.READ, setOf(spaceId))
 
         val first = service.changesSince(access, since, 100)
@@ -124,7 +124,7 @@ class ActivityServiceTest {
         } returns
             listOf(secondEntry)
         every { spaces.findByIds(setOf(spaceId)) } returns listOf(space)
-        every { documents.findByIds(emptyList()) } returns emptyList()
+        every { documents.findHeads(emptyList()) } returns emptyList()
         val access = agentAccess(Permission.READ, setOf(spaceId))
 
         val first = service.changesSince(access, since, 1)

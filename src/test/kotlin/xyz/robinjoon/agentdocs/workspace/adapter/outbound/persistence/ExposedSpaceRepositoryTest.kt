@@ -81,8 +81,8 @@ class ExposedSpaceRepositoryTest {
         assertThat(database.inTransaction { repository.findBySlug(SpaceSlug("missing")) }).isNull()
     }
 
-    // The database keeps current slugs unique and former slugs unique; the use case also checks a new current slug
-    // against former slugs before writing.
+    // 데이터베이스는 현재 슬러그끼리, 이전 슬러그끼리 겹치지 않도록 막는다. 새 현재 슬러그가 이전 슬러그와 겹치는지는
+    // 유스케이스가 쓰기 전에 따로 확인한다.
     @Test
     fun `a slug is unique among current slugs and among former slugs`() {
         val first = database.inTransaction { repository.add(space("agent-docs")) }
@@ -102,6 +102,32 @@ class ExposedSpaceRepositoryTest {
 
         assertThat(database.inTransaction { repository.findByIds(setOf(second.id)) }).containsExactly(second)
         assertThat(database.inTransaction { repository.findAll() }.map { it.id }).containsExactlyInAnyOrder(first.id, second.id)
+        assertThat(database.inTransaction { repository.findByIds(emptySet()) }).isEmpty()
+    }
+
+    @Test
+    fun `spaces read together each keep their own links and former slugs in order`() {
+        val links =
+            listOf(
+                ExternalLink.of(ExternalLinkKind.LOCAL_PATH, "/srv/docs"),
+                ExternalLink.of(ExternalLinkKind.GITHUB_REPOSITORY, "homelab/agent-docs"),
+            )
+        val linked = Space.create(SpaceId(UUID.randomUUID()), SpaceSlug("linked"), SpaceProfile.of("Linked", "", links), at)
+        val plain =
+            Space.create(
+                SpaceId(UUID.randomUUID()),
+                SpaceSlug("plain"),
+                SpaceProfile.of("Plain", "", emptyList()),
+                at.plusSeconds(1),
+            )
+        database.inTransaction { listOf(linked, plain).forEach(repository::add) }
+        val moved = database.inTransaction { repository.update(linked.moveTo(SpaceSlug("linked-two")).moveTo(SpaceSlug("linked-three"))) }
+        val renamed = database.inTransaction { repository.update(plain.moveTo(SpaceSlug("plain-two"))) }
+
+        assertThat(database.inTransaction { repository.findAll() }).containsExactly(moved, renamed)
+        assertThat(database.inTransaction { repository.findByIds(setOf(plain.id, linked.id)) }).containsExactlyInAnyOrder(moved, renamed)
+        assertThat(database.inTransaction { repository.findBySlug(SpaceSlug("linked")) }).isEqualTo(moved)
+        assertThat(moved.address.formerSlugs).containsExactly(SpaceSlug("linked"), SpaceSlug("linked-two"))
         assertThat(database.inTransaction { repository.findByIds(emptySet()) }).isEmpty()
     }
 }

@@ -8,7 +8,9 @@ import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.ownerAccess
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.WebFixtures.space
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures
+import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
 import xyz.robinjoon.agentdocs.workspace.application.model.NavigationDocument
+import xyz.robinjoon.agentdocs.workspace.application.model.NavigationPage
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationKey
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationRecord
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationResultState
@@ -21,6 +23,9 @@ import xyz.robinjoon.agentdocs.workspace.application.port.output.PersonalDocumen
 import xyz.robinjoon.agentdocs.workspace.application.port.output.SpaceRepository
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
+import xyz.robinjoon.agentdocs.workspace.domain.space.Space
+import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceProfile
+import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -37,27 +42,23 @@ class NavigationServiceTest {
         NavigationService(personal, catalog, documents, spaces, WriteJournal(mockk(), operations, Clock.fixed(now, ZoneOffset.UTC)))
 
     @Test
-    fun `recent applies visible documents before count and limit and keeps visit order`() {
-        val hidden = DocumentId(UUID.randomUUID())
-        val older = entry("older")
-        val newer = entry("newer")
-        every { spaces.findAll() } returns listOf(space)
-        every { catalog.documents(setOf(space.id)) } returns listOf(older, newer)
-        every { personal.list(ownerAccess.actor.userId) } returns
-            listOf(
-                PersonalDocument(hidden, now.plusSeconds(1), null),
-                PersonalDocument(older.id, now.minusSeconds(1), null),
-                PersonalDocument(newer.id, now, null),
-            )
-        val result = service.recent(ownerAccess, 1)
-        assertThat(result.documents).containsExactly(newer)
-        assertThat(result.total).isEqualTo(2)
+    fun `recent and favorites page the caller's documents in the spaces it can see with the page size capped`() {
+        val other = Space.create(WorkspaceFixtures.otherSpaceId, SpaceSlug("other"), SpaceProfile.of("Other", "", emptyList()), now)
+        val access = WorkspaceFixtures.agentAccess(Permission.READ, setOf(space.id))
+        val visits = NavigationPage(listOf(entry("visited")), 2)
+        val marks = NavigationPage(listOf(entry("marked")), 1)
+        every { spaces.findAll() } returns listOf(space, other)
+        every { catalog.recent(access.actor.userId, setOf(space.id), 1000) } returns visits
+        every { catalog.favorites(access.actor.userId, setOf(space.id), 1) } returns marks
+
+        assertThat(service.recent(access, 5000)).isEqualTo(visits)
+        assertThat(service.favorites(access, 0)).isEqualTo(marks)
     }
 
     @Test
     fun `missing target cannot expose backlink list or count`() {
         val id = DocumentId(UUID.randomUUID())
-        every { documents.findById(id) } returns null
+        every { documents.findHead(id) } returns null
         assertThatThrownBy { service.backlinks(ownerAccess, id, 20) }.isInstanceOf(DocumentNotFoundException::class.java)
     }
 
@@ -68,13 +69,13 @@ class NavigationServiceTest {
         val key = OperationKey(ownerAccess.actor.userId.toString(), "mark")
         val record = OperationRecord("navigation.favorite", document.id.value, null, state = OperationResultState.COMPLETED)
         every { operations.findForWrite(key) } returns record
-        every { documents.findById(document.id) } returns document
+        every { documents.findHead(document.id) } returns DocumentHead(document.id, document.header, document.lifecycle)
         every { personal.list(ownerAccess.actor.userId) } returns listOf(PersonalDocument(document.id, now, null))
 
         service.favorite(context, document.id, true)
 
         assertThat(service.isFavorite(ownerAccess, document.id)).isFalse()
-        every { documents.findById(document.id) } returns null
+        every { documents.findHead(document.id) } returns null
         service.favorite(context, document.id, true)
     }
 
@@ -86,7 +87,7 @@ class NavigationServiceTest {
         val key = OperationKey(WorkspaceFixtures.connectionId.toString(), "visit")
         val record = OperationRecord("navigation.view", id.value, null, state = OperationResultState.COMPLETED, purgedFrom = space.id)
         every { operations.findForWrite(key) } returns record
-        every { documents.findById(id) } returns null
+        every { documents.findHead(id) } returns null
 
         service.recordView(context, id)
 

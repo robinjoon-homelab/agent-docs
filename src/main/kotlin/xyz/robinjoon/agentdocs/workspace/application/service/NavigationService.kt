@@ -51,28 +51,12 @@ class NavigationService(
     override fun recent(
         access: Access,
         limit: Int,
-    ): NavigationPage {
-        val ids =
-            personal
-                .list(access.actor.userId)
-                .filter { it.viewedAt != null }
-                .sortedByDescending { it.viewedAt }
-                .map { it.documentId }
-        return personalPage(access, ids, limit)
-    }
+    ): NavigationPage = catalog.recent(access.actor.userId, visibleSpaces(access), pageSize(limit))
 
     override fun favorites(
         access: Access,
         limit: Int,
-    ): NavigationPage {
-        val ids =
-            personal
-                .list(access.actor.userId)
-                .filter { it.favoriteAt != null }
-                .sortedByDescending { it.favoriteAt }
-                .map { it.documentId }
-        return personalPage(access, ids, limit)
-    }
+    ): NavigationPage = catalog.favorites(access.actor.userId, visibleSpaces(access), pageSize(limit))
 
     @Transactional
     override fun recordView(
@@ -105,7 +89,8 @@ class NavigationService(
         if (previous != null) {
             return replay(context.access, id, previous)
         }
-        // A concurrent purge must see a keyed write's completion marker to retain its last space.
+        // 동시에 실행되는 영구 삭제가 operationId가 있는 쓰기의 완료 기록을 봐야 그 기록의 마지막 스페이스를 남길 수
+        // 있다.
         readable(context.access, id, forUpdate = context.operationId != null)
         change()
         journal.remember(context, OperationRecord(kind, id.value, null, state = OperationResultState.COMPLETED))
@@ -116,9 +101,10 @@ class NavigationService(
         requested: DocumentId,
         record: OperationRecord,
     ) {
-        // A completed navigation write has no body to discard. Its current or last space still gates the acknowledgment.
+        // 완료된 탐색 쓰기에는 버릴 본문이 없다. 그래도 확인 응답을 돌려줄지는 현재 스페이스나 마지막 스페이스로
+        // 정한다.
         if (!access.isOwner) {
-            val space = documents.findById(DocumentId(record.target))?.spaceId ?: record.purgedFrom
+            val space = documents.findHead(DocumentId(record.target))?.spaceId ?: record.purgedFrom
             if (space == null || !access.sees(space)) throw DocumentNotFoundException(requested)
         }
         if (record.state != OperationResultState.COMPLETED) throw LegacyOperationException(record)
@@ -133,15 +119,6 @@ class NavigationService(
         return page(catalog.linkingTo(id, visibleSpaces(access)), limit)
     }
 
-    private fun personalPage(
-        access: Access,
-        ids: List<DocumentId>,
-        limit: Int,
-    ): NavigationPage {
-        val visible = catalog.documents(visibleSpaces(access)).associateBy { it.id }
-        return page(ids.mapNotNull { visible[it] }, limit)
-    }
-
     private fun visibleSpaces(access: Access): Set<SpaceId> =
         spaces
             .findAll()
@@ -149,17 +126,29 @@ class NavigationService(
             .map { it.id }
             .toSet()
 
+    // operationId가 있는 쓰기는 잠그는 읽기를 그대로 쓴다. 일반 읽기만 본문을 건너뛴다.
     private fun readable(
         access: Access,
         id: DocumentId,
         forUpdate: Boolean = false,
     ) {
-        val document = if (forUpdate) documents.findByIdForUpdate(id) else documents.findById(id)
-        if (document == null || document.isTrashed || !access.sees(document.spaceId)) throw DocumentNotFoundException(id)
+        val space =
+            if (forUpdate) {
+                documents.findByIdForUpdate(id)?.takeUnless { it.isTrashed }?.spaceId
+            } else {
+                documents.findHead(id)?.takeUnless { it.isTrashed }?.spaceId
+            }
+        if (space == null || !access.sees(space)) throw DocumentNotFoundException(id)
     }
 
     private fun page(
         entries: List<NavigationDocument>,
         limit: Int,
-    ): NavigationPage = NavigationPage(entries.take(limit.coerceIn(1, 1000)), entries.size)
+    ): NavigationPage = NavigationPage(entries.take(pageSize(limit)), entries.size)
+
+    private fun pageSize(limit: Int): Int = limit.coerceIn(1, MAX_PAGE)
+
+    private companion object {
+        const val MAX_PAGE = 1000
+    }
 }

@@ -21,6 +21,7 @@ import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentFilter
+import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentListing
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentLocation
 import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentRepository
@@ -48,7 +49,7 @@ class ExposedDocumentRepository : DocumentRepository {
         }
     }
 
-    // Ids are random UUIDs, so a unique violation means another live document holds the path.
+    // ID는 무작위 UUID이므로, 고유 제약 위반은 휴지통 밖의 다른 문서가 그 경로를 쓰고 있다는 뜻이다.
     override fun add(
         document: Document,
         revision: Revision,
@@ -88,7 +89,8 @@ class ExposedDocumentRepository : DocumentRepository {
     }
 
     override fun pending(id: DocumentId): Revision? =
-        DocumentRevisionsTable
+        RevisionRows
+            .named()
             .selectAll()
             .where {
                 (DocumentRevisionsTable.documentId eq id.value) and (DocumentRevisionsTable.pending eq true)
@@ -139,6 +141,24 @@ class ExposedDocumentRepository : DocumentRepository {
         if (ids.isEmpty()) return emptyList()
         val found = DocumentsTable.selectAll().where { DocumentsTable.id inList ids.map { it.value } }.map(DocumentRows::document)
         val byId = found.associateBy { it.id }
+        return ids.mapNotNull(byId::get)
+    }
+
+    override fun findHead(id: DocumentId): DocumentHead? =
+        DocumentsTable
+            .select(headColumns)
+            .where { DocumentsTable.id eq id.value }
+            .singleOrNull()
+            ?.let(DocumentRows::head)
+
+    override fun findHeads(ids: List<DocumentId>): List<DocumentHead> {
+        if (ids.isEmpty()) return emptyList()
+        val byId =
+            DocumentsTable
+                .select(headColumns)
+                .where { DocumentsTable.id inList ids.map { it.value } }
+                .map(DocumentRows::head)
+                .associateBy { it.id }
         return ids.mapNotNull(byId::get)
     }
 
@@ -208,7 +228,7 @@ class ExposedDocumentRepository : DocumentRepository {
             .where { DocumentsTable.trashedAt.isNull() }
             .map { DocumentLocation(SpaceId(it[DocumentsTable.spaceId]), DocumentPath(it[DocumentsTable.path])) }
 
-    // Joined with the latest revision for who made it; the body is not read.
+    // 누가 만들었는지 알려고 최신 리비전과 조인한다. 본문은 읽지 않는다.
     override fun list(
         spaces: Set<SpaceId>,
         filter: DocumentFilter,
@@ -240,8 +260,8 @@ class ExposedDocumentRepository : DocumentRepository {
             .where { DocumentsTable.trashedAt less cutoff.utc() }
             .map { DocumentId(it[DocumentsTable.id]) }
 
-    // Threads, inbox items, and marks exist only for this document. Uploaded assets stay, since other revisions or
-    // documents may show them.
+    // 스레드, 인박스 항목, 블록 표시는 이 문서에만 딸려 있다. 올린 첨부는 다른 리비전이나 문서가 보여 줄 수 있으므로
+    // 남긴다.
     override fun delete(id: DocumentId) {
         val threads = ThreadsTable.select(ThreadsTable.id).where { ThreadsTable.documentId eq id.value }.map { it[ThreadsTable.id] }
         ThreadRows.deleteThreads(threads)
@@ -269,7 +289,7 @@ class ExposedDocumentRepository : DocumentRepository {
         return query
     }
 
-    // A mark records the latest change of a block; marks of blocks no longer in the document are dropped.
+    // 블록 표시는 블록의 마지막 변경을 기록한다. 문서에 더는 없는 블록의 표시는 지운다.
     private fun writeMarks(
         document: Document,
         revision: Revision,
@@ -295,7 +315,8 @@ class ExposedDocumentRepository : DocumentRepository {
         }
     }
 
-    // Paths starting with the path and a slash, so payments/retry is under payments and payments-old is not.
+    // 그 경로에 슬래시를 붙인 문자열로 시작하는 경로다. 그래서 payments/retry는 payments 아래에 있지만 payments-old는
+    // 아니다.
     private fun under(
         space: SpaceId,
         path: DocumentPath,
@@ -305,4 +326,9 @@ class ExposedDocumentRepository : DocumentRepository {
             .where { (DocumentsTable.spaceId eq space.value) and (DocumentsTable.path like LikePatterns.startingWith("$path/")) }
 
     private fun selectById(id: DocumentId): Query = DocumentsTable.selectAll().where { DocumentsTable.id eq id.value }
+
+    private companion object {
+        // 저장된 본문과 거기서 만든 검색용 텍스트를 뺀 모든 열이다.
+        val headColumns = DocumentsTable.columns - DocumentsTable.body - DocumentsTable.searchText
+    }
 }

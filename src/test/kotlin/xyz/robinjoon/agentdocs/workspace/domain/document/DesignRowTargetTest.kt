@@ -4,6 +4,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import xyz.robinjoon.agentdocs.workspace.domain.document.design.DesignScene
 import xyz.robinjoon.agentdocs.workspace.domain.thread.Anchor
+import xyz.robinjoon.agentdocs.workspace.domain.thread.FlowAnchorBlocks
 import xyz.robinjoon.agentdocs.workspace.domain.thread.FlowAnchorTarget
 
 class DesignRowTargetTest {
@@ -49,6 +50,17 @@ class DesignRowTargetTest {
         val now = original - active + state
         assertThat(FlowAnchorTarget.of(Anchor.Whole(annotation.id, "", active.id), original, now)).isEqualTo("elementDeleted")
         assertThat(FlowAnchorTarget.of(Anchor.Whole(annotation.id, ""), original, now)).isEqualTo("ok")
+    }
+
+    @Test
+    fun `comments compared against the same prepared revisions keep their own viewed state`() {
+        val op = """{"op":"itemRemove","target":$target,$inside,"itemKey":"b"}"""
+        val state = FlowDesignBlock.parse(active.id, active.json.replace("[]", "[$op]"))
+        val before = FlowAnchorBlocks(original)
+        val after = FlowAnchorBlocks(original - active + state)
+        val anchors =
+            listOf(Anchor.Whole(annotation.id, ""), Anchor.Whole(annotation.id, "", active.id), Anchor.Whole(annotation.id, ""))
+        assertThat(anchors.map { FlowAnchorTarget.of(it, before, after) }).containsExactly("ok", "elementDeleted", "ok")
     }
 
     @Test

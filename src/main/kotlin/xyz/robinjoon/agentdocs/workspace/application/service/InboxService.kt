@@ -12,8 +12,8 @@ import xyz.robinjoon.agentdocs.workspace.domain.inbox.InboxItemId
 import java.time.Clock
 import java.util.UUID
 
-// Items about documents that were deleted, or spaces the caller can no longer see, are left out instead of failing.
-// Every read first claims the items delivered to the reader's login, so they stay the reader's after a login change.
+// 삭제된 문서나 호출자가 더는 볼 수 없는 스페이스에 관한 항목은 실패로 처리하지 않고 뺀다. 모든 읽기는 먼저 읽는
+// 사람의 로그인 이름 앞으로 온 항목을 그 사람 앞으로 옮긴다. 그래서 로그인 이름이 바뀌어도 항목은 그 사람에게 남는다.
 @Transactional
 class InboxService(
     private val inbox: InboxRepository,
@@ -29,7 +29,7 @@ class InboxService(
         val items = inbox.list(readerOf(access), unreadOnly, LIMIT, access.spaces)
         val titles =
             documents
-                .findByIds(items.map { it.notice.target.documentId }.distinct())
+                .findHeads(items.map { it.notice.target.documentId }.distinct())
                 .filter { access.sees(it.spaceId) }
                 .associate { it.id to it.header.title }
         val spacesById = spaces.findByIds(items.map { it.notice.target.spaceId }.toSet()).associateBy { it.id }

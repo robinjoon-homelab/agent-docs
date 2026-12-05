@@ -32,7 +32,7 @@ class EditSessionServiceTest {
     private val target = EditSessionTarget(document.id, document.spaceId, WorkspaceFixtures.agent, null)
 
     init {
-        every { documents.findById(document.id) } returns document
+        every { documents.findHead(document.id) } returns WorkspaceFixtures.head(document)
         every { sessions.lock(any()) } returns Unit
         every { sessions.replay(any(), any()) } returns null
         every { sessions.inScope(any()) } returns emptyList()
@@ -53,7 +53,7 @@ class EditSessionServiceTest {
         val targetAccess = WorkspaceFixtures.agentAccess(Permission.EDIT, setOf(destination))
         val moved = Document.restore(document.id, document.header.copy(spaceId = destination), document.blocks, document.lifecycle)
         val existing = EditSession.start(target, WorkspaceFixtures.now.minusSeconds(20))
-        every { documents.findById(document.id) } returns moved
+        every { documents.findHead(document.id) } returns WorkspaceFixtures.head(moved)
         every { sessions.open(target.scope) } returns existing
 
         val result = service.start(context.copy(access = targetAccess), document.id)
