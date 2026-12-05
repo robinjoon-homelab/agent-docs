@@ -12,11 +12,13 @@ import xyz.robinjoon.agentdocs.workspace.application.port.output.SearchCatalog
 import xyz.robinjoon.agentdocs.workspace.application.port.output.SpaceRepository
 import xyz.robinjoon.agentdocs.workspace.domain.Access
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
+import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentHeader
+import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.space.Space
 import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
 
-// Plain substring search. Korean has no word boundaries a simple index would get right, so matching any part of the
-// text is the expected behavior for now.
+// 단순 부분 문자열 검색이다. 한국어는 단순한 색인으로 단어 경계를 제대로 나누기 어려우므로, 지금은 텍스트의 어느
+// 부분이든 맞으면 찾는 것이 의도한 동작이다.
 @Transactional(readOnly = true)
 class SearchService(
     private val catalog: SearchCatalog,
@@ -35,12 +37,13 @@ class SearchService(
         val found = documents.findByIds(catalog.documents(scope.keys, needle, LIMIT))
         val documentHits = found.flatMap { document -> scope[document.spaceId]?.let { hitsIn(document, it, needle) }.orEmpty() }
         val comments = catalog.comments(scope.keys, needle, LIMIT)
-        val commented = documents.findByIds(comments.map { it.documentId }.distinct()).associateBy { it.id }
+        val commented = documents.findHeads(comments.map { it.documentId }.distinct()).associateBy { it.id }
         val commentHits =
             comments.mapNotNull { match ->
                 val document = commented[match.documentId] ?: return@mapNotNull null
                 val home = scope[document.spaceId] ?: return@mapNotNull null
-                SearchHit(SearchHitKind.COMMENT, home, refOf(document), null, match.threadId, snippet(match.body, needle))
+                val ref = refOf(document.id, document.header)
+                SearchHit(SearchHitKind.COMMENT, home, ref, null, match.threadId, snippet(match.body, needle))
             }
         return (documentHits + commentHits).take(LIMIT)
     }
@@ -51,8 +54,8 @@ class SearchService(
     ): List<Pair<Space, DocumentRef>> {
         val scope = visibleSpaces(access).associateBy { it.id }
         if (scope.isEmpty()) return emptyList()
-        return documents.findByIds(catalog.titles(scope.keys, termOf(term), TITLE_LIMIT)).mapNotNull { document ->
-            scope[document.spaceId]?.let { it to refOf(document) }
+        return documents.findHeads(catalog.titles(scope.keys, termOf(term), TITLE_LIMIT)).mapNotNull { document ->
+            scope[document.spaceId]?.let { it to refOf(document.id, document.header) }
         }
     }
 
@@ -61,15 +64,16 @@ class SearchService(
         space: Space,
         needle: String,
     ): List<SearchHit> {
+        val ref = refOf(document.id, document.header)
         val title =
             document.header.title.takeIf { it.contains(needle, ignoreCase = true) }?.let {
-                SearchHit(SearchHitKind.TITLE, space, refOf(document), null, null, it)
+                SearchHit(SearchHitKind.TITLE, space, ref, null, null, it)
             }
         val blocks =
             document.blocks
                 .filter { it.plainText().contains(needle, ignoreCase = true) }
                 .take(BLOCKS_PER_DOCUMENT)
-                .map { SearchHit(SearchHitKind.BLOCK, space, refOf(document), it.id, null, snippet(it.plainText(), needle)) }
+                .map { SearchHit(SearchHitKind.BLOCK, space, ref, it.id, null, snippet(it.plainText(), needle)) }
         return listOfNotNull(title) + blocks
     }
 
@@ -105,7 +109,7 @@ class SearchService(
         return needle
     }
 
-    // Up to 40 characters on each side of the first match, on one line.
+    // 처음 맞은 곳 앞뒤로 최대 40자씩을 한 줄로 보여 준다.
     private fun snippet(
         text: String,
         needle: String,
@@ -117,8 +121,10 @@ class SearchService(
         return (if (start > 0) "…" else "") + flat.substring(start, end) + (if (end < flat.length) "…" else "")
     }
 
-    private fun refOf(document: Document): DocumentRef =
-        DocumentRef(document.id, document.header.path, document.header.title, document.header.type)
+    private fun refOf(
+        id: DocumentId,
+        header: DocumentHeader,
+    ): DocumentRef = DocumentRef(id, header.path, header.title, header.type)
 
     private companion object {
         const val LIMIT = 50

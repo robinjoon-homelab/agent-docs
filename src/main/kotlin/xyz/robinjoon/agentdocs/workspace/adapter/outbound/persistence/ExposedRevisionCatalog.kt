@@ -22,7 +22,8 @@ class ExposedRevisionCatalog : RevisionCatalog {
         document: DocumentId,
         number: Int,
     ): Revision? =
-        DocumentRevisionsTable
+        RevisionRows
+            .named()
             .selectAll()
             .where {
                 (DocumentRevisionsTable.documentId eq document.value) and (DocumentRevisionsTable.revision eq number) and
@@ -30,14 +31,14 @@ class ExposedRevisionCatalog : RevisionCatalog {
             }.singleOrNull()
             ?.let(RevisionRows::revision)
 
-    // The body is not read for the list.
+    // 목록에는 본문을 읽지 않고, 이름도 같은 쿼리로 가져온다.
     override fun list(
         document: DocumentId,
         filter: RevisionFilter,
     ): List<RevisionSummary> {
-        val columns = DocumentRevisionsTable.columns - DocumentRevisionsTable.body
+        val columns = DocumentRevisionsTable.columns - DocumentRevisionsTable.body + RevisionNamesTable.name
         val query =
-            DocumentRevisionsTable.select(columns).where {
+            RevisionRows.named().select(columns).where {
                 (DocumentRevisionsTable.documentId eq document.value) and
                     (DocumentRevisionsTable.pending eq false)
             }
@@ -51,12 +52,12 @@ class ExposedRevisionCatalog : RevisionCatalog {
                     it[DocumentRevisionsTable.revision],
                     it[DocumentRevisionsTable.title],
                     RevisionRows.change(it),
-                    RevisionRows.name(document, it[DocumentRevisionsTable.revision]),
+                    RevisionRows.name(it),
                 )
             }
     }
 
-    // Agent revisions carry the person who connected the agent, so they name that person as well.
+    // 에이전트 리비전에는 에이전트를 연결한 사람이 기록되므로 그 사람 이름도 보여 준다.
     override fun authorOf(login: String): Actor? =
         DocumentRevisionsTable
             .select(DocumentRevisionsTable.actor.userId)

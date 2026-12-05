@@ -7,22 +7,37 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.FlowElement
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowScreen
 
 object FlowAnchorTarget {
+    // 블록 전체 앵커만 앵커를 단 리비전과 비교한다. 나머지 앵커는 모두 바뀌지 않은 것으로 본다.
+    const val UNCHANGED = "ok"
+
     fun of(
         anchor: Anchor,
         earlier: List<Block>,
         current: List<Block>,
+    ): String = if (anchor is Anchor.Whole) of(anchor, FlowAnchorBlocks(earlier), FlowAnchorBlocks(current)) else UNCHANGED
+
+    fun of(
+        anchor: Anchor.Whole,
+        earlier: FlowAnchorBlocks,
+        current: FlowAnchorBlocks,
     ): String {
-        if (anchor !is Anchor.Whole) return "ok"
-        val id = anchor.blockId
-        if (earlier.firstOrNull() is FlowDesignBlock || current.firstOrNull() is FlowDesignBlock) {
+        if (earlier.blocks.firstOrNull() is FlowDesignBlock || current.blocks.firstOrNull() is FlowDesignBlock) {
             return DesignAnchorTarget.of(anchor, earlier, current)
         }
-        val old = earlier.firstOrNull { it.id == id } ?: return "ok"
-        val previousScreen = screen(earlier, id) ?: return "ok"
+        return legacy(anchor.blockId, earlier.blocks, current.blocks)
+    }
+
+    private fun legacy(
+        id: BlockId,
+        earlier: List<Block>,
+        current: List<Block>,
+    ): String {
+        val old = earlier.firstOrNull { it.id == id } ?: return UNCHANGED
+        val previousScreen = screen(earlier, id) ?: return UNCHANGED
         val currentScreen = current.filterIsInstance<FlowScreen>().firstOrNull { it.id == previousScreen.id } ?: return "screenDeleted"
         val now = if (old is FlowElement) elements(current, currentScreen.id)[id] ?: return "elementDeleted" else currentScreen
         val unchanged = sameTarget(earlier, current, old, now)
-        return if (unchanged) "ok" else "changed"
+        return if (unchanged) UNCHANGED else "changed"
     }
 
     private fun sameTarget(

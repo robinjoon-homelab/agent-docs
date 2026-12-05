@@ -35,7 +35,7 @@ class ActivityService(
         return viewsOf(access, catalog.find(query))
     }
 
-    // The owner's feed also includes entries outside spaces; an agent sees only its listed spaces.
+    // 소유자의 피드에는 스페이스 밖 항목도 들어간다. 에이전트는 목록에 있는 스페이스만 본다.
     override fun changesSince(
         access: Access,
         since: Instant,
@@ -80,7 +80,7 @@ class ActivityService(
         val spaceIds = entries.mapNotNull { it.record.subject.spaceId }.map(::SpaceId).toSet()
         val spacesById = spaces.findByIds(spaceIds).associateBy { it.id.value }
         val documentIds = entries.mapNotNull { it.record.subject.documentId }.distinct().map(::DocumentId)
-        val current = documents.findByIds(documentIds).filter { access.sees(it.spaceId) }.associateBy { it.id.value }
+        val current = documents.findHeads(documentIds).filter { access.sees(it.spaceId) }.associateBy { it.id.value }
         return entries.map { entry ->
             val subject = entry.record.subject
             ActivityView(

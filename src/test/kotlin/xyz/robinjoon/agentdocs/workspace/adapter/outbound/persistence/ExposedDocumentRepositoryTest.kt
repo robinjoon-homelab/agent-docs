@@ -13,6 +13,7 @@ import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.Persistenc
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.revisionOf
 import xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence.PersistenceFixtures.space
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentFilter
+import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentListPosition
 import xyz.robinjoon.agentdocs.workspace.application.model.RevisionFilter
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
@@ -262,5 +263,23 @@ class ExposedDocumentRepositoryTest {
         ).containsExactly(second.id, first.id)
         assertThat(database.inTransaction { documents.trashedBefore(at.plusSeconds(60)) }).isEmpty()
         assertThat(person.login).isEqualTo("robin")
+    }
+
+    @Test
+    fun `heads hold the stored header and lifecycle, keep the order asked for, and skip missing ones`() {
+        val live = document(space.id, "a", listOf(paragraph("para01", "body")))
+        val trashed = requireNotNull(document(space.id, "b", emptyList()).trash(at.plusSeconds(1)))
+        database.inTransaction { listOf(live, trashed).forEach { documents.add(it, revisionOf(it)) } }
+        val missing = document(space.id, "c", emptyList()).id
+
+        val heads = database.inTransaction { documents.findHeads(listOf(trashed.id, missing, live.id)) }
+
+        assertThat(heads).containsExactly(
+            DocumentHead(trashed.id, trashed.header, trashed.lifecycle),
+            DocumentHead(live.id, live.header, live.lifecycle),
+        )
+        assertThat(database.inTransaction { documents.findHead(live.id) }).isEqualTo(DocumentHead(live.id, live.header, live.lifecycle))
+        assertThat(database.inTransaction { documents.findHead(missing) }).isNull()
+        assertThat(database.inTransaction { documents.findHeads(emptyList()) }).isEmpty()
     }
 }

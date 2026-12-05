@@ -491,6 +491,44 @@ class ThreadServiceTest {
         assertThat(scoped.targetVersion).isEqualTo(changed.version)
     }
 
+    @Test
+    fun `flow targets keep anchors other than a whole block unchanged without their placed revision`() {
+        val blocks =
+            xyz.robinjoon.agentdocs.workspace.domain.document.FlowRules
+                .initial("phone", "M")
+        val first = blocks[1] as xyz.robinjoon.agentdocs.workspace.domain.document.FlowScreen
+        val original =
+            xyz.robinjoon.agentdocs.workspace.domain.document.Document
+                .create(documentId, current.header.copy(type = "flow"), blocks, now)
+        val changed = original.revise(original.header, listOf(blocks[0], first.copy(name = "Changed")), now.plusSeconds(1))
+        val comment = Comment.write(CommentId(UUID.randomUUID()), owner, "Review", now)
+        val whole =
+            CommentThread.open(
+                threadId,
+                ThreadLocation(spaceId, documentId, Anchor.Whole(first.id, first.plainText()), 1),
+                comment,
+                now,
+            )
+        val page = CommentThread.open(ThreadId(UUID.randomUUID()), ThreadLocation(spaceId, documentId, Anchor.Document, 2), comment, now)
+        every { threads.find(any()) } returns listOf(whole, page)
+        every { threads.findByDocument(documentId) } returns listOf(whole, page)
+        every { documents.findByIds(listOf(documentId)) } returns listOf(changed)
+        every { documents.findById(documentId) } returns changed
+        every { spaces.findByIds(setOf(spaceId)) } returns listOf(space)
+        val origin =
+            xyz.robinjoon.agentdocs.workspace.domain.document.history
+                .ChangeOrigin(owner, ChangeSource.WEB)
+        every { revisions.find(documentId, 1) } returns WorkspaceFixtures.revision(1, blocks, origin, now)
+        every { revisions.find(documentId, 2) } returns null
+
+        val listed = service.query(ownerAccess, query().copy(flowTargets = true))
+        val scoped = service.forDocument(ownerAccess, documentId, flowTargets = true)
+
+        listOf(listed, scoped).forEach { views ->
+            assertThat(views.map { it.target to it.targetVersion }).containsExactly("changed" to changed.version, "ok" to changed.version)
+        }
+    }
+
     private fun query(spaces: Set<SpaceId>? = setOf(spaceId)): ThreadQuery =
         ThreadQuery(spaces, null, setOf(ThreadStatus.OPEN), null, null, null)
 

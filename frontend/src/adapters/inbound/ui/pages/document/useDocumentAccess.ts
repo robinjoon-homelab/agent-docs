@@ -4,10 +4,11 @@ import type { AgentDocument } from '../../../../../domain/document/document';
 import type { RevocationReason } from '../../../../../domain/document/documentEvents';
 import { canEdit, effectivePermission, type Permission } from '../../../../../domain/space/permission';
 import { isApiError, isNotVisible } from '../../../../../application/shared/ports/errors';
+import type { RemoteRead } from '../../../../../application/document/editorSession';
 
 type AccessSession = {
   setWritable(writable: boolean): void;
-  refreshRemote(): Promise<void>;
+  refreshRemote(read?: RemoteRead): Promise<void>;
   getState(): { readonly status: string };
 };
 type AccessState = {
@@ -18,7 +19,7 @@ type AccessState = {
   needsRecovery: boolean;
   spaceId: string;
 };
-/** Keep the mounted editor and its draft while synchronously closing every write path. */
+/** 모든 쓰기 경로를 동기적으로 닫되, 마운트된 편집기와 그 초안은 그대로 둔다. */
 export function useDocumentAccess(
   document: AgentDocument,
   owner: boolean,
@@ -136,7 +137,7 @@ export function useDocumentAccess(
       setWritable(open);
     } catch (failure) {
       if (generation !== current.current.generation) return;
-      // A space lookup failure cannot establish that this document was revoked or moved.
+      // 스페이스 조회가 실패했다고 해서 이 문서의 권한이 철회됐거나 문서가 옮겨졌다고 볼 수는 없다.
       if ((stage !== 'space' || isApiError(failure, 'unauthenticated')) && error(failure)) return;
       pause();
       setRecoveryError(failure);
@@ -162,13 +163,19 @@ export function useDocumentAccess(
         await receivePermission(actual);
         return;
       }
-      // Navigation grants are independent of the editor's ordinary remote merge.
+      // 탐색 권한 갱신은 편집기의 일반 원격 병합과 별개로 진행한다.
       void refreshSpace(latest, generation).catch((failure: unknown) => {
         if (generation !== current.current.generation) return;
         if (isApiError(failure, 'unauthenticated')) error(failure);
         else options?.onError?.(failure);
       });
-      await session.refreshRemote();
+      // 방금 읽은 문서를 그대로 병합하므로 알림 한 건에 문서를 두 번이 아니라 한 번만 읽는다. 이 병합은 저장 뒤에서
+      // 기다릴 수 있으므로, 여전히 가장 최근 요청이고 그사이 권한이 철회되지 않았을 때만 반영한다.
+      await session.refreshRemote({
+        document: latest,
+        current: () =>
+          alive.current && generation === current.current.generation && current.current.revoked === null,
+      });
       if (generation !== current.current.generation) return;
       current.current.spaceId = latest.space.id;
     } catch (failure) {
@@ -185,13 +192,13 @@ export function useDocumentAccess(
       !canEdit(current.current.permission)
     )
       return false;
-    // A verified grant permits the explicit resolution and its retry, even if the save itself fails.
+    // 확인된 권한이 있으면 저장 자체가 실패하더라도 사용자가 직접 고른 충돌 해결과 그 재시도를 허용한다.
     session.setWritable(true);
     setWritable(true);
     return true;
   };
   const currentAccess = useCallback(() => current.current, []);
-  // A grant observed on the stream is not a verified editing baseline; comments remain available while recovering.
+  // 스트림에서 받은 권한은 확인된 편집 기준이 아니다. 복구하는 동안에도 댓글은 계속 쓸 수 있다.
   const permission = canEdit(grant) && !verified ? 'comment' : grant;
   return {
     permission,

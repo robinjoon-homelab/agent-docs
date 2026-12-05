@@ -1,5 +1,6 @@
 package xyz.robinjoon.agentdocs.workspace.application
 
+import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.domain.Access
 import xyz.robinjoon.agentdocs.workspace.domain.Actor
@@ -31,7 +32,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
 
-// Shared values for use case tests: one owner, one agent connection of that owner, one space, one document.
+// 유스케이스 테스트가 함께 쓰는 값이다. 소유자 하나, 그 소유자의 에이전트 연결 하나, 스페이스 하나, 문서 하나를 둔다.
 object WorkspaceFixtures {
     val now: Instant = Instant.parse("2026-10-18T09:00:00Z")
     val clock: Clock = Clock.fixed(now, ZoneOffset.UTC)
@@ -49,7 +50,8 @@ object WorkspaceFixtures {
     val memberId: UUID = UUID.fromString("77777777-7777-4777-8777-777777777777")
     val member = Actor.human(memberId, "bob")
 
-    // An invited person: each space with its role, and the highest role as the ceiling, as access hands it over.
+    // 초대받은 사람의 접근 정보다. 실제 접근 정보를 만들 때처럼 스페이스마다 역할을 두고, 가장 높은 역할을 상한으로
+    // 삼는다.
     fun memberAccess(grants: Map<SpaceId, Permission>): Access =
         Access(member, SpaceScope.Listed(grants), grants.values.maxOrNull() ?: Permission.READ)
 
@@ -75,6 +77,8 @@ object WorkspaceFixtures {
         trashedAt: Instant? = null,
     ): Document =
         Document.restore(documentId, header, blocks, DocumentLifecycle(revision, now.minusSeconds(3_600), now.minusSeconds(60), trashedAt))
+
+    fun head(document: Document): DocumentHead = DocumentHead(document.id, document.header, document.lifecycle)
 
     fun revision(
         number: Int,

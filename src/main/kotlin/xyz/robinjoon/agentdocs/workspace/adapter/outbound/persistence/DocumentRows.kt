@@ -2,6 +2,7 @@ package xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence
 
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
+import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.Block
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
@@ -13,8 +14,8 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentProperties
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.MarkdownReader
 
-// How a document maps to its row. Blocks are stored as annotated markdown, which reads back to the same blocks with
-// the same block, row, and column ids.
+// 문서와 행 사이의 변환이다. 블록은 ID 표시를 붙인 마크다운으로 저장하므로, 다시 읽으면 블록·행·열 ID가 같은 블록으로
+// 돌아온다.
 internal object DocumentRows {
     fun write(
         statement: UpdateBuilder<*>,
@@ -46,6 +47,9 @@ internal object DocumentRows {
             lifecycle(row),
         )
 
+    // 헤더와 수명 주기 열만 읽으므로 본문 없이 조회한 행도 변환할 수 있다.
+    fun head(row: ResultRow): DocumentHead = DocumentHead(DocumentId(row[DocumentsTable.id]), header(row), lifecycle(row))
+
     fun header(row: ResultRow): DocumentHeader =
         DocumentHeader(
             SpaceId(row[DocumentsTable.spaceId]),
@@ -71,7 +75,7 @@ internal object DocumentRows {
         type: String = "doc",
     ): List<Block> = MarkdownReader.readBlocks(body, type).map { it.block }
 
-    // " a b " so that a tag filter is a substring match on " a ".
+    // 태그를 " a b "처럼 저장해, 태그 필터가 " a "를 부분 문자열로 찾게 한다.
     fun tagsOf(tags: List<String>): String = tags.joinToString(" ", " ", " ")
 
     fun tagsFrom(value: String): List<String> = value.split(' ').filter(String::isNotEmpty)

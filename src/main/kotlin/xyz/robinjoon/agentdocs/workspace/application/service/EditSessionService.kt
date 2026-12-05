@@ -2,6 +2,7 @@ package xyz.robinjoon.agentdocs.workspace.application.service
 
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
+import xyz.robinjoon.agentdocs.workspace.application.model.DocumentHead
 import xyz.robinjoon.agentdocs.workspace.application.model.EditStatistics
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.application.model.SavedEditInput
@@ -12,7 +13,6 @@ import xyz.robinjoon.agentdocs.workspace.application.port.output.DocumentReposit
 import xyz.robinjoon.agentdocs.workspace.application.port.output.EditSessionRepository
 import xyz.robinjoon.agentdocs.workspace.domain.Access
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
-import xyz.robinjoon.agentdocs.workspace.domain.document.Document
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.editsession.EditEndReason
 import xyz.robinjoon.agentdocs.workspace.domain.editsession.EditSession
@@ -64,7 +64,7 @@ class EditSessionService(
         require(!access.actor.isAgent) { "Only a human may close human input" }
         sessions.lock(target.scope)
         val current = sessions.open(target.scope) ?: return null
-        // A delayed pagehide cannot close input which this request never observed.
+        // 늦게 도착한 pagehide는 이 요청이 보지 못한 입력을 닫을 수 없다.
         return if (current.period.lastActivityAt == lastInputAt) {
             sessions.save(current.close(lastInputAt, EditEndReason.HUMAN))
         } else {
@@ -145,7 +145,7 @@ class EditSessionService(
     private fun visible(
         access: Access,
         id: DocumentId,
-    ): Document = documents.findById(id)?.takeIf { access.sees(it.spaceId) } ?: throw DocumentNotFoundException(id)
+    ): DocumentHead = documents.findHead(id)?.takeIf { access.sees(it.spaceId) } ?: throw DocumentNotFoundException(id)
 
     private fun requireAgent(context: WriteContext) {
         if (!context.access.actor.isAgent) throw InvalidRequestException("An agent connection is required")

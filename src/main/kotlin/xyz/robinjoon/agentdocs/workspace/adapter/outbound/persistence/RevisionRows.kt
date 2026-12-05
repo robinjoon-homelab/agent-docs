@@ -1,11 +1,12 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence
 
+import org.jetbrains.exposed.v1.core.Join
+import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.insert
-import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
@@ -19,7 +20,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.history.Revision
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.RevisionChange
 import xyz.robinjoon.agentdocs.workspace.domain.document.history.RevisionContent
 
-// How a revision maps to its row. Changed block ids are stored space-separated.
+// 리비전과 행 사이의 변환이다. 바뀐 블록 ID는 공백으로 구분해 저장한다.
 internal object RevisionRows {
     fun insert(
         revision: Revision,
@@ -36,7 +37,7 @@ internal object RevisionRows {
         }
     }
 
-    // Only the latest revision is ever replaced, while its author keeps typing.
+    // 교체하는 리비전은 항상 최신 리비전이며, 작성자가 계속 입력하는 동안에만 교체한다.
     fun replace(revision: Revision) {
         val updated =
             DocumentRevisionsTable.update({
@@ -71,7 +72,7 @@ internal object RevisionRows {
             content,
             change(row),
             row[DocumentRevisionsTable.version],
-            name(DocumentId(row[DocumentRevisionsTable.documentId]), row[DocumentRevisionsTable.revision]),
+            name(row),
         )
     }
 
@@ -89,15 +90,15 @@ internal object RevisionRows {
                 ChangePeriod(row[DocumentRevisionsTable.createdAt].toInstant(), row[DocumentRevisionsTable.updatedAt].toInstant()),
             ).withKind(row[DocumentRevisionsTable.kind])
 
-    fun name(
-        document: DocumentId,
-        number: Int,
-    ): String? =
-        RevisionNamesTable
-            .selectAll()
-            .where { (RevisionNamesTable.documentId eq document.value) and (RevisionNamesTable.revision eq number) }
-            .singleOrNull()
-            ?.get(RevisionNamesTable.name)
+    // 리비전과 그 이름을 쿼리 한 번으로 읽는다. LEFT JOIN이라 이름이 없는 리비전도 빠지지 않는다.
+    fun named(): Join =
+        DocumentRevisionsTable.join(RevisionNamesTable, JoinType.LEFT, additionalConstraint = {
+            (DocumentRevisionsTable.documentId eq RevisionNamesTable.documentId) and
+                (DocumentRevisionsTable.revision eq RevisionNamesTable.revision)
+        })
+
+    // 행은 named()에서 가져와야 한다. 이름이 없는 리비전은 null로 읽힌다.
+    fun name(row: ResultRow): String? = row.getOrNull(RevisionNamesTable.name)
 
     private fun write(
         statement: UpdateBuilder<*>,

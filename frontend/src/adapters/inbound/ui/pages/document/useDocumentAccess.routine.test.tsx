@@ -201,13 +201,12 @@ it('keeps owner editing enabled during a routine same-block conflict while the s
   expect(server.doc.version).toBe(4);
   expect(session.currentBlocks()[0]).toEqual(paragraph('aaaaaaaaaa', 'local draft'));
 });
-it.each(['document', 'space', 'merge'] as const)(
+it.each(['document', 'space'] as const)(
   'keeps known owner editing and local input after a routine %s failure',
   async (stage) => {
     const server = new Server();
     const { initial, session } = open(server);
-    const faults: { stage: 'document' | 'space' | null } = { stage: stage === 'merge' ? null : stage };
-    server.offline = stage === 'merge';
+    const faults: { stage: 'document' | 'space' | null } = { stage };
     show(initial, session, server, faults);
     fireEvent.change(screen.getByRole('textbox', { name: '로컬 그림 입력' }), {
       target: { value: `typed sketch ${stage}` },
@@ -229,7 +228,6 @@ it.each(['document', 'space', 'merge'] as const)(
     expect(screen.queryByRole('button', { name: '권한 다시 확인' })).toBeNull();
     expect(screen.queryByRole('button', { name: '입력 복사' })).toBeNull();
     faults.stage = null;
-    server.offline = false;
     fireEvent.click(screen.getByRole('button', { name: '원격 새로고침' }));
     await waitFor(() => expect(session.getState().version).toBe(4));
     expect(session.currentBlocks()).toEqual([
@@ -352,3 +350,64 @@ it.each(['not_found', 'unauthenticated'] as const)(
     expect(session.currentBlocks()[0]).toEqual(paragraph('aaaaaaaaaa', 'local draft'));
   },
 );
+it('merges the document a routine refresh checked even when it could not be read again', async () => {
+  const server = new Server();
+  const { initial, session } = open(server);
+  const changed = {
+    ...server.doc,
+    version: server.doc.version + 1,
+    revision: server.doc.revision + 1,
+    blocks: [stored(paragraph('aaaaaaaaaa', 'base')), stored(paragraph('bbbbbbbbbb', 'remote'))],
+  };
+  server.offline = true;
+  const hook = renderHook(() => useDocumentAccess(initial, true, session, () => Promise.resolve(changed)));
+  await act(async () => {
+    await hook.result.current.refresh();
+  });
+  expect(session.currentBlocks()).toEqual([
+    paragraph('aaaaaaaaaa', 'local draft'),
+    paragraph('bbbbbbbbbb', 'remote'),
+  ]);
+  expect(session.getState()).toMatchObject({ version: changed.version, errorMessage: null });
+  expect(hook.result.current.revoked).toBeNull();
+});
+it('drops a routine merge still waiting behind a save once access is revoked', async () => {
+  const server = new Server();
+  const { initial, session } = open(server);
+  const draft = session.currentBlocks();
+  const changed = {
+    ...server.doc,
+    title: 'remote title',
+    version: server.doc.version + 2,
+    revision: server.doc.revision + 1,
+    blocks: [stored(paragraph('aaaaaaaaaa', 'base')), stored(paragraph('bbbbbbbbbb', 'remote'))],
+  };
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const save = server.saveContent.bind(server);
+  server.saveContent = async (id: string, version: number, blocks: readonly Block[]) => {
+    await gate;
+    return save(id, version, blocks);
+  };
+  const hook = renderHook(() => useDocumentAccess(initial, true, session, () => Promise.resolve(changed)));
+  let saving: Promise<unknown> = Promise.resolve();
+  let refreshing: Promise<void> = Promise.resolve();
+  await act(async () => {
+    saving = session.saveContent(draft);
+    refreshing = hook.result.current.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  act(() => {
+    hook.result.current.revoke('not_found');
+  });
+  release();
+  await act(async () => {
+    await saving;
+    await refreshing;
+  });
+  expect(session.getState()).toMatchObject({ version: initial.version + 1, meta: { title: initial.title } });
+  expect(session.currentBlocks()).toEqual(draft);
+  expect(hook.result.current.revoked).toBe('not_found');
+});

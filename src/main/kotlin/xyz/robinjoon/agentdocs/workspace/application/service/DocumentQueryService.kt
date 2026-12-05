@@ -76,7 +76,7 @@ class DocumentQueryService(
         id: DocumentId,
         filter: RevisionFilter,
     ): List<RevisionEntry> {
-        readable(access, id)
+        requireVisible(access, id)
         val links = threads.linksByRevision(id)
         return revisions.list(id, filter).map { RevisionEntry(it, links[it.number].orEmpty()) }
     }
@@ -86,7 +86,7 @@ class DocumentQueryService(
         id: DocumentId,
         number: Int,
     ): Revision {
-        readable(access, id)
+        requireVisible(access, id)
         return revisions.find(id, number) ?: throw RevisionNotFoundException("$id rev $number")
     }
 
@@ -127,6 +127,14 @@ class DocumentQueryService(
         access: Access,
         id: DocumentId,
     ): Document = documents.findById(id)?.takeIf { access.sees(it.spaceId) } ?: throw DocumentNotFoundException(id)
+
+    // readable과 같은 확인이다. 현재 본문을 쓰지 않는 이력 조회에 쓴다.
+    private fun requireVisible(
+        access: Access,
+        id: DocumentId,
+    ) {
+        documents.findHead(id)?.takeIf { access.sees(it.spaceId) } ?: throw DocumentNotFoundException(id)
+    }
 
     private companion object {
         const val LIST_LIMIT = 1_000

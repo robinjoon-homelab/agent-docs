@@ -37,7 +37,7 @@ class TransferredActivityViewTest {
         every { spaces.findBySlug(WorkspaceFixtures.space.slug) } returns WorkspaceFixtures.space
         every { catalog.find(ActivityQuery(setOf(original.spaceId.value), null, 20, false)) } returns listOf(entry)
         every { spaces.findByIds(setOf(original.spaceId)) } returns listOf(WorkspaceFixtures.space)
-        every { documents.findByIds(listOf(original.id)) } returns listOf(moved)
+        every { documents.findHeads(listOf(original.id)) } returns listOf(WorkspaceFixtures.head(moved))
         val result =
             ActivityService(catalog, spaces, documents)
                 .recent(WorkspaceFixtures.ownerAccess, WorkspaceFixtures.space.slug, 20)
