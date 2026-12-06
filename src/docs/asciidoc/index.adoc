@@ -164,6 +164,14 @@ include::{snippets}/documents-create/http-response.adoc[]
 include::{snippets}/documents-create/response-headers.adoc[]
 include::{snippets}/documents-create/response-fields.adoc[]
 
+==== 템플릿·라이프사이클을 선택해 문서 만들기
+
+일반 문서의 제목을 생략하면 선택한 템플릿 이름 앞에 `새 `를 붙이거나 `제목 없는 문서`를 사용합니다. 경로를 생략하면 제목에서 아직 쓰이지 않은 경로를 만들며, `parentPath`로 부모를 지정할 수 있습니다. 템플릿과 라이프사이클은 각각 생략할 수 있습니다. 템플릿을 지정하면 그 본문을 복제하고, 라이프사이클을 지정하면 문서 생성과 시작 상태 연결을 함께 저장합니다.
+
+include::{snippets}/document-create-configured/http-request.adoc[]
+include::{snippets}/document-create-configured/request-fields.adoc[]
+include::{snippets}/document-create-configured/http-response.adoc[]
+
 === 문서 열기
 
 휴지통의 문서도 `trashedAt`을 채워 돌려줍니다.
@@ -306,6 +314,48 @@ include::{snippets}/documents-path-taken/response-fields.adoc[]
 include::{snippets}/documents-forbidden/http-request.adoc[]
 include::{snippets}/documents-forbidden/http-response.adoc[]
 include::{snippets}/documents-forbidden/response-fields.adoc[]
+
+== 문서 라이브러리
+
+=== 템플릿 목록과 본문
+
+`templates_read`는 스페이스의 템플릿 목록 또는 ID로 지정한 원문을 읽습니다. 버전을 함께 보내면 그 버전이 현재일 때만 본문을 반환합니다. `templates_save`는 편집한 전체 본문을 저장합니다. 사본을 만들 때는 저장할 ID와 기준 버전을 생략합니다. 생성은 기존 `docs_create`에 선택한 `template`을 전달합니다.
+
+include::{snippets}/template-list/http-request.adoc[]
+include::{snippets}/template-list/http-response.adoc[]
+include::{snippets}/template-read/http-request.adoc[]
+include::{snippets}/template-read/response-fields.adoc[]
+include::{snippets}/template-save/http-request.adoc[]
+include::{snippets}/template-save/request-fields.adoc[]
+include::{snippets}/template-save/http-response.adoc[]
+
+=== 라이프사이클 정의와 문서 보드
+
+`lifecycles_read`의 `list`, `definition`, `board`, `assignment`로 현재 권한의 정의와 문서 상태를 확인합니다. 새 문서와 기존 문서에 연결할 사용자 저장 정의만 조회하려면 REST 목록에 `?attachable=true`, MCP `list`에 `attachable: true`를 지정합니다. 기본 제공 정의는 일반 목록에서 읽고 사본을 저장할 수 있습니다. `lifecycles_write`의 `saveDefinition`은 상태 순서와 지정한 시작점을 저장합니다. 기존 문서의 연결이나 변경에는 `attach`, 같은 정의 안의 한 상태 이동에는 `move`를 사용합니다. 연결이 없는 문서에서 REST는 204, 도구는 `assignment: null`을 반환합니다.
+
+include::{snippets}/lifecycle-list/http-request.adoc[]
+include::{snippets}/lifecycle-list/http-response.adoc[]
+include::{snippets}/lifecycle-attachable-list/http-request.adoc[]
+include::{snippets}/lifecycle-attachable-list/http-response.adoc[]
+include::{snippets}/lifecycle-save/http-request.adoc[]
+include::{snippets}/lifecycle-save/request-fields.adoc[]
+include::{snippets}/lifecycle-board/http-request.adoc[]
+include::{snippets}/lifecycle-board/http-response.adoc[]
+include::{snippets}/lifecycle-document-unassigned/http-response.adoc[]
+include::{snippets}/lifecycle-attach/http-request.adoc[]
+include::{snippets}/lifecycle-attach/request-fields.adoc[]
+include::{snippets}/lifecycle-move/http-request.adoc[]
+include::{snippets}/lifecycle-move/request-fields.adoc[]
+
+=== 영향 확인과 상태 제거
+
+저장된 상태를 제거하려면 먼저 REST의 제거 영향 조회 또는 `lifecycles_read`의 `removalImpact`를 호출합니다. 반환된 `impactToken`은 대상 문서가 0개인 경우에도 제거 요청 또는 `lifecycles_write`의 `removeState`에 필수로 보냅니다. 토큰은 대상 문서 ID와 연결·본문 버전을 검증하므로 건수가 같아도 대상이 바뀌면 전체 요청이 409로 실패합니다. 문서를 옮겨야 하거나 시작 상태가 바뀌면 남은 상태 하나를 명시합니다. 성공 응답의 `movedCount`는 옮긴 문서 수입니다. 응답을 받지 못했다면 같은 토큰과 `opId`로 최초 성공 결과를 다시 받을 수 있습니다. 요청자가 편집할 수 없는 대상에 관한 식별자나 건수는 응답에 포함하지 않습니다.
+
+include::{snippets}/lifecycle-removal-impact/http-request.adoc[]
+include::{snippets}/lifecycle-removal-impact/http-response.adoc[]
+include::{snippets}/lifecycle-remove/http-request.adoc[]
+include::{snippets}/lifecycle-remove/request-fields.adoc[]
+include::{snippets}/lifecycle-remove-token-required/http-response.adoc[]
 
 == 이력
 
@@ -1302,7 +1352,7 @@ CR: \r
 요소 삽입에서 x·y를 생략하면 가로 가운데·높이 1/3에 놓고 상단 바는 맨 위에 둡니다. replace에서 화면 ID가 비거나 x·y가 생략되면 기존 값을 유지합니다.
 블록은 제목 줄로 시작하고, 요소의 ``w``·``h`` 말고는 속성 줄을 생략할 수 있습니다. 삽입·생성에서는 기본값(빈 글자, 종류별 기본 모양, 날짜 없음, 잠금·묶음 없음, 문서 기본 틀)을 쓰고, replace에서는 생략한 속성의 저장된 값을 유지합니다. ``item``·``state``·이동 줄은 보낸 그대로 바뀝니다. 마크다운 오류는 실패한 블록의 제목 줄을 함께 알려 줍니다.
 replaceText는 화면 이름·설명, 요소 이름·설명·보이는 글자에서 원문을 찾아 바꿉니다. 일치가 없으면 일반 문서처럼 409 conflict이고, 두 번 이상 일치하면 400입니다. 수정 제안의 before/after도 설명 원문입니다.
-MCP docs_create의 markdown은 일반 문서에서는 필수이고 flow에서만 생략할 수 있습니다.
+MCP `docs_create`에서 템플릿을 쓰거나 제목·경로 중 하나를 자동으로 정하는 경우, 또는 유형이 `flow`인 경우에는 마크다운을 생략할 수 있습니다.
 
 편집 식별자는 블록 ID뿐입니다. 화면 삭제·이동은 소속 요소까지 함께 처리하고 마지막 화면 삭제는 400입니다. 화면 목적지는 다른 화면 앞·뒤 또는 start/end이며 뒤는 그 화면의 마지막 요소 다음, start는 설정 다음입니다.
 요소는 화면 뒤 또는 요소 앞·뒤에 삽입하고 이동은 같은 화면 안에서만 허용합니다. 화면 replace는 머리 필드만 바꾸고 설정 replace는 기본 틀·접두어를 바꿉니다.

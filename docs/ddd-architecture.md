@@ -97,6 +97,12 @@ BC가 정해져도 루트의 소유·생명주기가 미정이면 루트와 테�
 
 **P2 경계 선택:** 스페이스 멤버십은 권한 메타데이터라 로그인 허용과 요청자 판정을 소유한 `access`의 새 루트로 두고, 마이그레이션은 `V24__create_space_memberships.sql` 하나다. 스페이스는 UUID 값으로만 가리켜 `access`가 `workspace`를 import하지 않고, `workspace` 코어도 `access`를 모른 채 번역된 `Access`만 받는다. `workspace`가 멤버십을 소유하는 안은 로그인 판정이 `workspace`를 불러야 해서, 팀 BC를 새로 만드는 안은 스페이스별 역할 하나를 위해 경계를 늘려서 채택하지 않았다. 손그림은 문서 블록과 불변 첨부 두 개로 표현되므로 새 BC·루트·테이블을 만들지 않았다. 별도 Drawing 루트로 두면 블록 ID·리비전·이사·복원 규칙을 다시 만들어야 하기 때문이다.
 
+**템플릿과 라이프사이클:** `DocumentTemplate`과 `LifecycleDefinition`은 `workspace`의 독립 루트다. 템플릿은 스페이스에 저장한 이름, 버전, 일반 문서의 순서 있는 블록을 소유한다. 정의는 이름, 버전, 시작 상태, 고유한 상태 ID와 순서·의미를 소유한다. 기본 제공 원본을 편집하려면 사용자 소유 사본으로 저장한다. 문서는 생성 시 템플릿에서 독립된 블록과 표 행·열 ID를 받으며 나중의 원본 편집 영향을 받지 않는다.
+
+문서별 라이프사이클 연결과 버전은 본문과 기존 문서 상태에서 분리해 저장한다. 연결·이동은 본문 리비전이나 최근 활동의 생성·편집 기록을 만들지 않는다. 보드는 정의의 순서와 지금 볼 수 있는 문서의 현재 제목을 사용한다. 문서의 기존 필드에 연결을 합치는 방식은 본문 버전과 활동에 상태 변경을 함께 남기므로 채택하지 않았다. 템플릿·정의·문서의 의미와 권한은 스페이스에 종속되므로 별도 BC를 추가하지 않았다.
+
+문서 생성은 원본 버전을 확인하고 문서와 선택한 시작점 연결을 한 트랜잭션으로 확정한다. 연결에는 사용자 저장 정의를 쓰고 기본 제공 정의는 라이브러리에서 읽거나 복제할 수 있다. 연결 변경은 정의와 문서의 기준 버전을 검증한다. 상태 제거는 대상이 없을 때도 영향 조회 토큰을 사용한다. 정의를 잠근 뒤 모든 연결 문서에 대한 편집 권한과 토큰에 포함된 대상 집합·연결 버전·문서 버전을 검증한다. 한 문서라도 잠글 수 없거나 권한이 부족하면 정의와 연결을 함께 되돌린다. 설정·문서·연결의 독립 저장은 `V34`·`V35`를 사용한다. 단위·H2 출력 어댑터와 MockMvc 계약 검증은 각각의 경계에서 수행한다.
+
 ### BC 간 연동 요구가 생기면
 
 공개 데이터 계약·모델 번역·변경 책임·판정 시점·실패·재시도·원자성을 먼저 정하고 전달 기술을 선택한다. 각 BC의 유스케이스가 자기 변경·트랜잭션을 소유하는 것이 기본이다. 여러 BC 쓰기의 동시 커밋이 필요하면 분리 전제도 재검토하되 자동 병합하거나 실패를 무시한 연속 호출로 대체하지 않는다.
@@ -160,7 +166,7 @@ config/                             빈 조립·기술 설정
 
 ### BC 경계
 
-- `HexagonalArchitectureTest.contextAggregates`에 `workspace → space.Space, document.Document, thread.CommentThread, inbox.InboxItem, asset.Asset, upload.UploadGrant, editsession.EditSession`, `webhook → endpoint.WebhookEndpoint, delivery.WebhookDelivery`, `access → user.User, connection.Connection, client.OAuthClient, authorization.AuthorizationRequest, session.WebSession, emergency.EmergencyLoginGrant, membership.SpaceMembership`를 유지하고 새 BC·루트를 같은 변경에서 등록한다.
+- `HexagonalArchitectureTest.contextAggregates`에 `workspace → space.Space, document.Document, thread.CommentThread, inbox.InboxItem, asset.Asset, upload.UploadGrant, editsession.EditSession, template.DocumentTemplate, lifecycle.LifecycleDefinition`, `webhook → endpoint.WebhookEndpoint, delivery.WebhookDelivery`, `access → user.User, connection.Connection, client.OAuthClient, authorization.AuthorizationRequest, session.WebSession, emergency.EmergencyLoginGrant, membership.SpaceMembership`를 유지하고 새 BC·루트를 같은 변경에서 등록한다.
 - 미등록 업무 패키지·루트, 코드 없는 등록 항목, 중첩 기능 경로를 만들지 않는다.
 - 루트 공용 도메인에는 `AggregateRoot`만 둔다. BC 안의 공유 값도 의미·제약이 같은 경우에만 올린다.
 - 자기 저장소·테이블을 사용하고 다른 BC 타입을 직접 참조하지 않는다. `config`의 조립만 예외로 둔다.

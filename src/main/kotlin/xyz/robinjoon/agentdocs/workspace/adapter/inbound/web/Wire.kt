@@ -90,6 +90,30 @@ internal object Wire {
         if (!body.isObject) throw InvalidRequestException("Expected a JSON object")
     }
 
+    fun optionalId(
+        node: JsonNode,
+        field: String,
+    ): UUID? = optional(node, field)?.let { identifier(it, field) }
+
+    fun requiredId(
+        node: JsonNode,
+        field: String,
+    ): UUID = optionalId(node, field) ?: throw InvalidRequestException("$field is required")
+
+    fun optionalVersion(
+        node: JsonNode,
+        field: String,
+    ): Int? {
+        val value = node.get(field)?.takeUnless(JsonNode::isNull) ?: return null
+        return value.takeIf(JsonNode::isInt)?.intValue()?.takeIf { it > 0 }
+            ?: throw InvalidRequestException("$field must be a positive integer")
+    }
+
+    fun requiredVersion(
+        node: JsonNode,
+        field: String,
+    ): Int = optionalVersion(node, field) ?: throw InvalidRequestException("$field is required")
+
     // An explicit "assignee": null clears the assignee; leaving it out keeps it.
     fun headerChange(body: JsonNode): HeaderChange =
         HeaderChange(

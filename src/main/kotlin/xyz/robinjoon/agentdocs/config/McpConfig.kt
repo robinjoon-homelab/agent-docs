@@ -44,6 +44,7 @@ import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp.StatsEditStartT
 import xyz.robinjoon.agentdocs.workspace.application.port.input.ActivityUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.AssetUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentAssetUseCase
+import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentCreationUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentQueryUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentTransferUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentUseCase
@@ -144,7 +145,8 @@ class McpConfig {
     fun docsCreateTool(
         documents: DocumentUseCase,
         recorder: EditStatisticsRecorder,
-    ): McpTool = DocsCreateTool(documents, recorder)
+        creation: DocumentCreationUseCase,
+    ): McpTool = DocsCreateTool(documents, recorder, creation)
 
     @Bean
     fun docsEditTool(

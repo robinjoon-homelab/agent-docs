@@ -28,7 +28,7 @@ class FlowApiDocumentationTest : RestDocsWebTest() {
     private val queries = mockk<DocumentQueryUseCase>()
     private val spaces = mockk<SpaceUseCase>()
     private val recorder = mockk<EditStatisticsRecorder>(relaxed = true)
-    private val mvc = restDocsMockMvc(DocumentController(documents, queries, spaces, recorder), WorkspaceExceptionHandler())
+    private val mvc = restDocsMockMvc(DocumentController(documents, queries, spaces, recorder, mockk()), WorkspaceExceptionHandler())
 
     @Test
     fun `create a version four flow with server block ids and model ids`() {

@@ -15,8 +15,12 @@ export type NewDocument = {
   readonly type?: 'doc' | 'flow';
   readonly frame?: FlowFrame;
   readonly idPrefix?: string;
-  readonly path: string;
-  readonly title: string;
+  readonly path?: string;
+  readonly title?: string;
+  readonly parentPath?: string;
+  readonly template?: { readonly id: string; readonly version: number };
+  readonly lifecycle?: { readonly definitionId: string; readonly version: number };
+  readonly opId?: string;
   readonly blocks?: readonly Block[];
   readonly status?: DocumentStatus;
   readonly tags?: readonly string[];

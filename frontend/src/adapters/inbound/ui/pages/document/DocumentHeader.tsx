@@ -93,6 +93,7 @@ function MetaInput({
 export function DocumentHeader({
   flowModeSlot,
   flowStatsSlot,
+  lifecycleSlot,
   document,
   crumbs,
   state,
@@ -107,6 +108,7 @@ export function DocumentHeader({
 }: {
   flowModeSlot?: ReactNode;
   flowStatsSlot?: ReactNode;
+  lifecycleSlot?: ReactNode;
   document: AgentDocument;
   crumbs: readonly Crumb[];
   state: EditorSessionState;
@@ -190,6 +192,7 @@ export function DocumentHeader({
               onPatch({ status });
             }}
           />
+          {lifecycleSlot}
           <span className={`save-state save-${state.status}`} title={state.errorMessage ?? undefined}>
             rev {state.revision} ·{' '}
             {document.type === 'flow' && flowPreview().saving ? '저장 중…' : SAVE_LABEL[state.status]}

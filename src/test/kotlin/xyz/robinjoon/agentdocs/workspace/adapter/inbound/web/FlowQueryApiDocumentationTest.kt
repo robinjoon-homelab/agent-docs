@@ -37,6 +37,7 @@ class FlowQueryApiDocumentationTest : RestDocsWebTest() {
                 queries,
                 spaces,
                 EditStatisticsRecorder(mockk<EditSessionUseCase>(relaxed = true)),
+                mockk(),
             ),
             WorkspaceExceptionHandler(),
         )

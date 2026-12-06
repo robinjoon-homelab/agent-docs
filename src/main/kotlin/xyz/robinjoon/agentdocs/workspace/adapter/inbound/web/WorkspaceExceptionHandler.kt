@@ -13,18 +13,21 @@ import org.springframework.web.context.request.WebRequest
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler
 import xyz.robinjoon.agentdocs.workspace.application.model.AssetContentMissingException
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
+import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleConflictException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.AssetNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.CommentNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.ExportIncompleteException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.InboxItemNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.LegacyOperationException
+import xyz.robinjoon.agentdocs.workspace.application.port.input.LifecycleNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.PermissionDeniedException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.ResultRemovedException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.RevisionNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SpaceNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SpaceNotResolvedException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.StaleRevisionException
+import xyz.robinjoon.agentdocs.workspace.application.port.input.TemplateNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.ThreadNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.UploadRejectedException
 import xyz.robinjoon.agentdocs.workspace.domain.InvalidActorException
@@ -34,8 +37,11 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.PathTakenException
 import xyz.robinjoon.agentdocs.workspace.domain.document.edit.EditConflictException
 import xyz.robinjoon.agentdocs.workspace.domain.document.edit.InvalidEditException
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.MarkdownReader
+import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.InvalidLifecycleException
 import xyz.robinjoon.agentdocs.workspace.domain.space.InvalidSpaceException
 import xyz.robinjoon.agentdocs.workspace.domain.space.SlugTakenException
+import xyz.robinjoon.agentdocs.workspace.domain.template.InvalidTemplateException
+import xyz.robinjoon.agentdocs.workspace.domain.template.StaleTemplateVersionException
 import xyz.robinjoon.agentdocs.workspace.domain.thread.InvalidThreadException
 import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadActionException
 
@@ -48,6 +54,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadActionException
         DocumentTransferController::class, DocumentAssetController::class, NavigationController::class,
         PortabilityController::class, SuggestionController::class, EditStatisticsController::class,
         FlowDesignController::class, FlowDesignAuthorController::class, FlowUpgradeController::class,
+        TemplateController::class, LifecycleController::class,
     ],
 )
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -65,6 +72,8 @@ class WorkspaceExceptionHandler : ResponseEntityExceptionHandler() {
         RevisionNotFoundException::class,
         InboxItemNotFoundException::class,
         AssetContentMissingException::class,
+        LifecycleNotFoundException::class,
+        TemplateNotFoundException::class,
     )
     fun handleNotFound(exception: RuntimeException): ProblemDetail =
         problem(HttpStatus.NOT_FOUND, "not_found", exception, ProblemFixes.NOT_FOUND)
@@ -101,6 +110,19 @@ class WorkspaceExceptionHandler : ResponseEntityExceptionHandler() {
     @ExceptionHandler(InvalidRequestException::class)
     fun handleInvalidRequest(exception: InvalidRequestException): ProblemDetail =
         problem(HttpStatus.BAD_REQUEST, "invalid", exception, exception.fix ?: ProblemFixes.INVALID)
+
+    @ExceptionHandler(InvalidLifecycleException::class, InvalidTemplateException::class)
+    fun handleInvalidDefinition(exception: RuntimeException): ProblemDetail =
+        problem(HttpStatus.BAD_REQUEST, "invalid", exception, ProblemFixes.INVALID)
+
+    @ExceptionHandler(LifecycleConflictException::class)
+    fun handleLifecycleConflict(exception: LifecycleConflictException): ProblemDetail =
+        problem(HttpStatus.CONFLICT, "conflict", exception, ProblemFixes.REFRESH_LIFECYCLE)
+
+    @ExceptionHandler(StaleTemplateVersionException::class)
+    fun handleStaleTemplate(exception: StaleTemplateVersionException): ProblemDetail =
+        problem(HttpStatus.CONFLICT, "conflict", exception, ProblemFixes.REFRESH_TEMPLATE)
+            .also { it.setProperty("currentVersion", exception.currentVersion) }
 
     @ExceptionHandler(
         InvalidDocumentException::class,

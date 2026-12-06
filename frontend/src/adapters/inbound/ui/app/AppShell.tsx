@@ -26,7 +26,11 @@ export function AppShell() {
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [treeVersion, setTreeVersion] = useState(0);
-  const [newDocument, setNewDocument] = useState<{ spaceSlug: string; path: string } | null>(null);
+  const [newDocument, setNewDocument] = useState<{
+    spaceSlug: string;
+    path: string;
+    initialTemplateId?: string;
+  } | null>(null);
   const spaces = useLoad('spaces', () => services.spaces.list());
   const [lastSlug, setLastSlug] = useState(currentSlug);
   if (currentSlug !== null && currentSlug !== lastSlug) setLastSlug(currentSlug);
@@ -36,7 +40,8 @@ export function AppShell() {
   const refreshTree = useCallback(() => setTreeVersion((value) => value + 1), []);
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const openNewDocument = useCallback(
-    (spaceSlug: string, path = '') => setNewDocument({ spaceSlug, path }),
+    (spaceSlug: string, path = '', initialTemplateId?: string) =>
+      setNewDocument({ spaceSlug, path, initialTemplateId }),
     [],
   );
   const shell: Shell = useMemo(
@@ -105,6 +110,7 @@ export function AppShell() {
         <NewDocumentDialog
           spaceSlug={newDocument.spaceSlug}
           initialPath={newDocument.path}
+          initialTemplateId={newDocument.initialTemplateId}
           onClose={() => setNewDocument(null)}
           onCreated={refreshTree}
         />

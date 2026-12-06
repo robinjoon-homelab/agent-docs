@@ -1,5 +1,6 @@
 import type { AssetGateway, UploadFile } from '../../../../application/asset/ports/AssetGateway';
 import type { Asset } from '../../../../domain/asset/asset';
+import { EXCALIDRAW_SCENE_MEDIA_TYPE } from '../../../../domain/asset/asset';
 import type { HttpClient } from '../shared/httpClient';
 import { segment } from '../shared/httpClient';
 import { num, obj, str, strOr } from '../shared/json';
@@ -54,6 +55,10 @@ export class HttpAssetGateway implements AssetGateway {
       'drawing scene',
     );
     return str(value, 'source');
+  }
+
+  templateSceneSource(assetId: string): Promise<string> {
+    return this.http.getText(contentPath(assetId), EXCALIDRAW_SCENE_MEDIA_TYPE);
   }
 
   contentUrl(assetId: string, documentId?: string): string {

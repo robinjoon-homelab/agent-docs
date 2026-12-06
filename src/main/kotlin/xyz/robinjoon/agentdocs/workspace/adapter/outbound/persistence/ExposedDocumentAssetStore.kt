@@ -34,7 +34,8 @@ class ExposedDocumentAssetStore : DocumentAssetStore {
             DocumentAssetReferences.read(null).filterKeys { it !in documents }.flatMap { (doc, refs) ->
                 refs.map { bound[doc to it]?.storedAssetId ?: it }
             }
-        return (used + bindingRows.filter { it.documentId !in documents }.map { it.storedAssetId }).filter { it in assets }.toSet()
+        val retained = bindingRows.filter { it.documentId !in documents }.map { it.storedAssetId }
+        return (used + retained).filter { it in assets }.toSet() + TemplateAssetReferences.shared(assets)
     }
 
     private fun binding(row: ResultRow): DocumentAssetBinding =

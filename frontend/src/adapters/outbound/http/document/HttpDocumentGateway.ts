@@ -217,21 +217,8 @@ export class HttpDocumentGateway implements DocumentGateway {
   }
 
   async create(spaceSlug: string, document: NewDocument): Promise<AgentDocument> {
-    const { path, title, status, tags, assignee, blocks } = document;
     return toDocument(
-      await namingTakenPath(
-        this.http.post(`/api/spaces/${segment(spaceSlug)}/documents`, {
-          path,
-          title,
-          status,
-          tags,
-          assignee,
-          blocks,
-          type: document.type,
-          frame: document.frame,
-          idPrefix: document.idPrefix,
-        }),
-      ),
+      await namingTakenPath(this.http.post(`/api/spaces/${segment(spaceSlug)}/documents`, document)),
     );
   }
 

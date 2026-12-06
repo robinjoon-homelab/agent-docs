@@ -8,6 +8,7 @@ import {
 import { HttpDocumentEventsGateway } from '../adapters/outbound/http/document/HttpDocumentEventsGateway';
 import { HttpDocumentGateway } from '../adapters/outbound/http/document/HttpDocumentGateway';
 import { HttpInboxGateway } from '../adapters/outbound/http/inbox/HttpInboxGateway';
+import { HttpLifecycleGateway } from '../adapters/outbound/http/lifecycle/HttpLifecycleGateway';
 import { HttpNavigationGateway } from '../adapters/outbound/http/navigation/HttpNavigationGateway';
 import { HttpPortabilityGateway } from '../adapters/outbound/http/portability/HttpPortabilityGateway';
 import { HttpSearchGateway } from '../adapters/outbound/http/search/HttpSearchGateway';
@@ -16,6 +17,7 @@ import type { FetchLike } from '../adapters/outbound/http/shared/httpClient';
 import { HttpClient } from '../adapters/outbound/http/shared/httpClient';
 import { HttpSpaceGateway } from '../adapters/outbound/http/space/HttpSpaceGateway';
 import { HttpStatisticsGateway } from '../adapters/outbound/http/statistics/HttpStatisticsGateway';
+import { HttpTemplateGateway } from '../adapters/outbound/http/template/HttpTemplateGateway';
 import { HttpThreadGateway } from '../adapters/outbound/http/thread/HttpThreadGateway';
 import { HttpWebhookGateway } from '../adapters/outbound/http/webhook/HttpWebhookGateway';
 import type { Services } from './services';
@@ -51,6 +53,8 @@ export function createHttpServices(): Services {
       session: new HttpSessionGateway(http),
       spaces: new HttpSpaceGateway(http),
       documents: new HttpDocumentGateway(http),
+      templates: new HttpTemplateGateway(http),
+      lifecycle: new HttpLifecycleGateway(http),
       // The session cookie authenticates the stream; EventSource reconnects on its own.
       documentEvents: new HttpDocumentEventsGateway((url) => new EventSource(url, { withCredentials: true })),
       threads: new HttpThreadGateway(http),

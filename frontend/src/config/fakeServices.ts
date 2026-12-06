@@ -27,6 +27,7 @@ import { MemoryThreadGateway } from '../adapters/outbound/memory/thread/MemoryTh
 import { MemoryWebhookGateway } from '../adapters/outbound/memory/webhook/MemoryWebhookGateway';
 import type { Services } from './services';
 import { assembleServices, systemClock } from './services';
+import { ApiError } from '../application/shared/ports/errors';
 
 /** The fake backend over one store. Exported for tests; the app goes through createFakeServices. */
 export function fakeServicesOf(store: MemoryStore, timeZone: string): Services {
@@ -43,6 +44,12 @@ export function fakeServicesOf(store: MemoryStore, timeZone: string): Services {
       session: new MemorySessionGateway(store),
       spaces: new MemorySpaceGateway(store),
       documents,
+      templates: {
+        list: () => Promise.resolve([]),
+        get: () => Promise.reject(new ApiError('not_found', 404, '템플릿을 찾을 수 없습니다.')),
+        save: () =>
+          Promise.reject(new ApiError('unknown', 501, '템플릿을 저장하려면 서버 연결이 필요합니다.')),
+      },
       documentEvents,
       threads: new MemoryThreadGateway(store),
       assets: new MemoryAssetGateway(store),

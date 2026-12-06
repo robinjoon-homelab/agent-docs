@@ -9,6 +9,7 @@ import { Icon } from '../common/Icon';
 import type { TableOp } from './commands';
 import { deleteBlockAt, insertParagraphAfter, moveBlock, runTableOp, startBlockDrag } from './commands';
 import { blockAtPos, cellAt, savedRange } from './positions';
+import type { SuggestionItem } from './suggestions';
 
 function relativeTop(container: HTMLElement | null, rect: { top: number }): number {
   return rect.top - (container?.getBoundingClientRect().top ?? 0);
@@ -25,6 +26,7 @@ export function SelectionToolbar({
   container,
   editable,
   reanchoring,
+  documentActions = true,
   onComment,
   onReanchor,
 }: {
@@ -32,6 +34,7 @@ export function SelectionToolbar({
   container: RefObject<HTMLDivElement | null>;
   editable: boolean;
   reanchoring: boolean;
+  documentActions?: boolean;
   onComment: () => void;
   onReanchor: () => void;
 }) {
@@ -53,7 +56,7 @@ export function SelectionToolbar({
       };
     },
   });
-  if (state === null) return null;
+  if (state === null || (!editable && !documentActions)) return null;
 
   const mark = (
     name: 'bold' | 'italic' | 'strike' | 'code',
@@ -96,15 +99,15 @@ export function SelectionToolbar({
         <button type="button" className="toolbar-btn toolbar-primary" onClick={onReanchor}>
           여기에 다시 달기
         </button>
-      ) : (
+      ) : documentActions ? (
         <button type="button" className="toolbar-btn toolbar-primary" onClick={onComment} title="댓글 (⌘⌥M)">
           <Icon name="comment" size={14} />
           댓글
         </button>
-      )}
+      ) : null}
       {editable ? (
         <>
-          <span className="toolbar-sep" />
+          {documentActions ? <span className="toolbar-sep" /> : null}
           {mark('bold', '굵게', state.bold, 'B')}
           {mark('italic', '기울임', state.italic, 'I')}
           {mark('strike', '취소선', state.strike, 'S')}
@@ -133,6 +136,8 @@ export function BlockHandle({
   editor,
   container,
   editable,
+  documentActions = true,
+  insertionItems,
   onBlockComment,
   onCellComment,
   onCopyBlockLink,
@@ -140,13 +145,16 @@ export function BlockHandle({
   editor: Editor;
   container: RefObject<HTMLDivElement | null>;
   editable: boolean;
+  documentActions?: boolean;
+  insertionItems?: readonly SuggestionItem[];
   onBlockComment: (anchor: Anchor) => void;
   onCellComment: (anchor: Anchor) => void;
   onCopyBlockLink: (blockId: string) => void;
 }) {
   const [hovered, setHovered] = useState<Hovered | null>(null);
   const [cell, setCell] = useState<HoveredCell | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState<'actions' | 'insert' | null>(null);
+  const menuOpen = openMenu !== null;
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -192,7 +200,7 @@ export function BlockHandle({
   useEffect(() => {
     if (!menuOpen) return;
     const close = (event: MouseEvent): void => {
-      if (menuRef.current !== null && !menuRef.current.contains(event.target as Node)) setMenuOpen(false);
+      if (menuRef.current !== null && !menuRef.current.contains(event.target as Node)) setOpenMenu(null);
     };
     window.addEventListener('mousedown', close);
     return () => window.removeEventListener('mousedown', close);
@@ -222,7 +230,14 @@ export function BlockHandle({
   return (
     <>
       {hovered === null || blockId === null ? null : (
-        <div className="block-handle" style={{ top: hovered.top }} ref={menuRef}>
+        <div
+          className="block-handle"
+          style={{ top: hovered.top }}
+          ref={menuRef}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && menuOpen) setOpenMenu(null);
+          }}
+        >
           {editable ? (
             <>
               <button
@@ -230,7 +245,12 @@ export function BlockHandle({
                 className="handle-btn"
                 aria-label="아래에 블록 추가"
                 title="아래에 블록 추가"
-                onClick={() => insertParagraphAfter(editor, hovered.pos, '/')}
+                aria-expanded={insertionItems === undefined ? undefined : openMenu === 'insert'}
+                onClick={() =>
+                  insertionItems === undefined
+                    ? insertParagraphAfter(editor, hovered.pos, '/')
+                    : setOpenMenu((open) => (open === 'insert' ? null : 'insert'))
+                }
               >
                 <Icon name="plus" size={14} />
               </button>
@@ -251,40 +271,64 @@ export function BlockHandle({
             type="button"
             className="handle-btn"
             aria-label="블록 메뉴"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((value) => !value)}
+            aria-expanded={openMenu === 'actions'}
+            onClick={() => setOpenMenu((value) => (value === 'actions' ? null : 'actions'))}
           >
             <Icon name="more" size={14} />
           </button>
-          {menuOpen ? (
+          {openMenu === 'insert' && (
+            <div className="popover block-menu" role="menu" aria-label="블록 추가">
+              {insertionItems?.map((item) => (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="menu-item"
+                  key={item.key}
+                  onClick={() => {
+                    setOpenMenu(null);
+                    insertParagraphAfter(editor, hovered.pos);
+                    const from = editor.state.selection.from;
+                    item.run(editor, { from, to: from });
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {openMenu === 'actions' ? (
             <div className="popover block-menu" role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                className="menu-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onBlockComment({ kind: 'block', blockId });
-                }}
-              >
-                <Icon name="comment" size={14} />
-                블록에 댓글
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="menu-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onCopyBlockLink(blockId);
-                }}
-              >
-                <Icon name="link" size={14} />
-                블록 링크 복사
-              </button>
+              {documentActions && (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="menu-item"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onBlockComment({ kind: 'block', blockId });
+                    }}
+                  >
+                    <Icon name="comment" size={14} />
+                    블록에 댓글
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="menu-item"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onCopyBlockLink(blockId);
+                    }}
+                  >
+                    <Icon name="link" size={14} />
+                    블록 링크 복사
+                  </button>
+                </>
+              )}
               {editable ? (
                 <>
-                  <div className="menu-separator" />
+                  {documentActions ? <div className="menu-separator" /> : null}
                   <button
                     type="button"
                     role="menuitem"
@@ -306,7 +350,7 @@ export function BlockHandle({
                     role="menuitem"
                     className="menu-item danger"
                     onClick={() => {
-                      setMenuOpen(false);
+                      setOpenMenu(null);
                       setHovered(null);
                       deleteBlockAt(editor, hovered.pos);
                     }}
@@ -320,7 +364,7 @@ export function BlockHandle({
           ) : null}
         </div>
       )}
-      {cell === null ? null : (
+      {cell === null || !documentActions ? null : (
         <button
           type="button"
           className="cell-comment-btn"

@@ -15,6 +15,32 @@ function gatewayReturning(status: number, body: unknown): HttpDocumentGateway {
 }
 
 describe('HttpDocumentGateway', () => {
+  it('creates a normal document with an automatic path, pinned template and lifecycle', async () => {
+    const input = {
+      type: 'doc' as const,
+      parentPath: 'notes',
+      template: { id: 'template', version: 3 },
+      lifecycle: { definitionId: 'lifecycle', version: 2 },
+      opId: 'create-operation',
+    };
+    const created = document({ type: 'doc', title: '새 기록', path: 'notes/새-기록-2' });
+    const fetch = (path: string, init?: RequestInit) =>
+      Promise.resolve(
+        path === '/api/spaces/team/documents' &&
+          init?.method === 'POST' &&
+          init.body === JSON.stringify(input)
+          ? Response.json(created, { status: 201 })
+          : new Response(null, { status: 400 }),
+      );
+    const gateway = new HttpDocumentGateway(new HttpClient({ fetch, cookies: () => '' }));
+    expect(await gateway.create('team', input)).toMatchObject({
+      id: created.id,
+      path: 'notes/새-기록-2',
+      title: '새 기록',
+      type: 'doc',
+    });
+  });
+
   it('keeps the folder filter and collects every page of the document and trash listings', async () => {
     const fetch = (path: string) => {
       const url = new URL(path, 'http://local');

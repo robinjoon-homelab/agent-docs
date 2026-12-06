@@ -12,7 +12,7 @@ export type Shell = {
   /** Counts refreshTree calls, so views built from the space's documents (child lists, breadcrumbs) reload too. */
   readonly treeVersion: number;
   readonly openPalette: () => void;
-  readonly openNewDocument: (spaceSlug: string, path?: string) => void;
+  readonly openNewDocument: (spaceSlug: string, path?: string, initialTemplateId?: string) => void;
   /** Whether the comment rail beside documents is folded away; it stays so from one document to the next. */
   readonly railCollapsed: boolean;
   readonly setRailCollapsed: (collapsed: boolean) => void;
