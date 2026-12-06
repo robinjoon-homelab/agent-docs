@@ -36,12 +36,19 @@ export type DocumentFilter = {
 
 export type MetaPatch = Partial<DocumentMeta>;
 
+export type SaveWarning = {
+  readonly blockId: string;
+  readonly code: string;
+  readonly detail?: string;
+};
+
 export type SavedContent = {
   readonly kind: 'saved';
   readonly version: number;
   readonly revision: number;
   /** The stored document body after this save. */
   readonly blocks: readonly StoredBlock[];
+  readonly warnings?: readonly SaveWarning[];
 };
 
 export type CurrentDocument = Omit<AgentDocument, 'space' | 'blockChanges'>;

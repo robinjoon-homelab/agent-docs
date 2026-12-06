@@ -194,9 +194,14 @@ describe('HttpDocumentGateway', () => {
   });
 
   it('returns the stored blocks and distinct version and revision', async () => {
+    const warnings = [
+      { blockId: 'a000000000', code: 'useComponent', detail: 'Use the existing card.' },
+      { blockId: 'b000000000', code: 'missingDescription' },
+    ];
     const result = await gatewayReturning(200, {
       revision: 8,
       version: 14,
+      warnings,
       blocks: [
         { id: 'a000000000', type: 'paragraph', text: 'mine', hash: '12345678' },
         { id: 'b000000000', type: 'paragraph', text: 'agent edit', hash: '9abcdef0' },
@@ -206,6 +211,7 @@ describe('HttpDocumentGateway', () => {
       kind: 'saved',
       revision: 8,
       version: 14,
+      warnings,
       blocks: [
         { id: 'a000000000', type: 'paragraph', text: 'mine', hash: '12345678' },
         { id: 'b000000000', type: 'paragraph', text: 'agent edit', hash: '9abcdef0' },

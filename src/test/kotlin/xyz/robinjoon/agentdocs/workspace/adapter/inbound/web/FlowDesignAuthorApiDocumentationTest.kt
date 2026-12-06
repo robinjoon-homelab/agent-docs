@@ -28,6 +28,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentHeader
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDesignBlock
+import xyz.robinjoon.agentdocs.workspace.domain.document.FlowWarning
 
 class FlowDesignAuthorApiDocumentationTest : RestDocsWebTest() {
     private val queries = mockk<DocumentQueryUseCase>()
@@ -64,11 +65,13 @@ class FlowDesignAuthorApiDocumentationTest : RestDocsWebTest() {
         every { queries.open(any(), id) } returns DocumentView(original, WebFixtures.space, emptyList())
         every { documents.save(any(), id, original.version, any()) } answers {
             val blocks = arg<List<Block>>(3)
-            DocumentWrite(document(blocks), 2, listOf(blocks.last().id), false, false)
+            val added = blocks.last().id
+            val warning = FlowWarning(added, "unusedComponent", "사용하는 인스턴스가 없는 부품 원본 button/root")
+            DocumentWrite(document(blocks), 2, listOf(added), false, false, designWarnings = listOf(warning))
         }
         val args = Arguments(json.valueToTree(request + ("document" to "https://docs.example/s/sample/d/$id")))
         val result = FlowDesignAuthorTool(actions).call(args, WebFixtures.webContext)
-        assertThat(result.data.toString()).contains("designId=button", "hash=").doesNotContain("data-bind")
+        assertThat(result.data.toString()).contains("designId=button", "hash=", "code=unusedComponent").doesNotContain("data-bind")
         mvc
             .perform(
                 post(
@@ -77,6 +80,7 @@ class FlowDesignAuthorApiDocumentationTest : RestDocsWebTest() {
                 ).principal(WebFixtures.owner).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(request)),
             ).andExpect(status().isOk)
             .andExpect(jsonPath("$.changes[0].designId").value("button"))
+            .andExpect(jsonPath("$.warnings[0].code").value("unusedComponent"))
             .andDo(
                 documented(
                     "flow-design-author",
@@ -95,7 +99,9 @@ class FlowDesignAuthorApiDocumentationTest : RestDocsWebTest() {
                         fieldWithPath("version").description("내용 버전"),
                         fieldWithPath("revision").description("저장 리비전"),
                         subsectionWithPath("changes").description("바뀐 블록의 서버 ID·모델 ID·종류·해시"),
-                        subsectionWithPath("warnings").description("저장 검사의 경고"),
+                        fieldWithPath("warnings[].blockId").description("경고가 가리키는 저장 블록 ID"),
+                        fieldWithPath("warnings[].code").description("저장을 막지 않는 디자인 경고 코드"),
+                        fieldWithPath("warnings[].detail").description("후보의 위치나 조치 안내").optional(),
                     ),
                 ),
             )
