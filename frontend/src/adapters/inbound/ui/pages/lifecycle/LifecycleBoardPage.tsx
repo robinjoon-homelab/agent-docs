@@ -7,9 +7,12 @@ import type {
 } from '../../../../../application/lifecycle/lifecycleUseCases';
 import { isNotVisible } from '../../../../../application/shared/ports/errors';
 import { useServices } from '../../../../../config/ServicesContext';
+import { libraryLabel } from '../../../../../domain/library/libraryScope';
+import { useSession } from '../../app/SessionContext';
 import { documentHref } from '../../../../../domain/document/document';
 import { EmptyState, ErrorBox, Loading } from '../../common/States';
 import { useLoad, type LoadResult } from '../../hooks/useLoad';
+import { DefinitionWriteLinks } from './DefinitionWriteLinks';
 import { LifecycleMoveDialog, type LifecycleMoveTarget } from './LifecycleMoveDialog';
 import { lifecycleHref } from './lifecycleLocation';
 
@@ -29,6 +32,7 @@ export function LifecycleBoardPage({
   returnCard: string | null;
 }) {
   const { lifecycle } = useServices();
+  const { me } = useSession();
   const board = useLoad(`lifecycle-board:${spaceSlug}:${definitionId}`, () => {
     if (!lifecycle) return Promise.reject(new Error('문서 보드를 불러올 수 없습니다.'));
     return lifecycle.getBoard(spaceSlug, definitionId);
@@ -79,12 +83,9 @@ export function LifecycleBoardPage({
       <header className="page-header lifecycle-board-header">
         <h1>{definition.name} 문서 보드</h1>
         {editable && (
-          <Link
-            className="btn btn-primary"
-            to={lifecycleHref(spaceSlug, definition.builtIn ? 'copy' : 'edit', definition.id)}
-          >
-            {definition.builtIn ? '이 예시 복제' : '정의 편집'}
-          </Link>
+          <div className="lifecycle-actions">
+            <DefinitionWriteLinks spaceSlug={spaceSlug} definition={definition} owner={me.owner} />
+          </div>
         )}
       </header>
       <p className="muted lifecycle-board-count">
@@ -105,7 +106,7 @@ export function LifecycleBoardPage({
                 aria-current={entry.id === definitionId ? 'page' : undefined}
                 to={lifecycleHref(spaceSlug, 'board', entry.id)}
               >
-                {entry.name}
+                {entry.name} · {libraryLabel(entry)}
               </Link>
             ))}
           </nav>

@@ -29,7 +29,7 @@ class CallerService(
         val connection = connections.findByAccessHash(TokenHash.of(token))?.takeIf { it.acceptsAccessAt(now) } ?: return null
         val user = users.findById(connection.owner.userId) ?: return null
         if (allowlist.roleOf(user.account.login) != UserRole.OWNER) return null
-        connection.used(now)?.let(connections::update)
+        if (connection.used(now) != null) connections.recordUse(connection.id, now)
         return Callers.agent(connection, user.account.login, cliClientId)
     }
 

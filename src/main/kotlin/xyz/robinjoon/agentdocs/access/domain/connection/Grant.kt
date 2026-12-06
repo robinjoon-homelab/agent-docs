@@ -9,11 +9,13 @@ import java.util.UUID
 data class Grant private constructor(
     val spaces: Set<UUID>,
     val scope: ConnectionScope,
+    val manageGlobalLibrary: Boolean,
 ) {
     companion object {
         fun of(
             spaces: Set<UUID>,
             scope: ConnectionScope,
-        ): Grant = Grant(Collections.unmodifiableSet(LinkedHashSet(spaces)), scope)
+            manageGlobalLibrary: Boolean = false,
+        ): Grant = Grant(Collections.unmodifiableSet(LinkedHashSet(spaces)), scope, manageGlobalLibrary)
     }
 }

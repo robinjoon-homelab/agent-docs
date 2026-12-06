@@ -30,7 +30,7 @@ object CallerAccess {
         val spaces =
             caller.spaces?.let { grants -> SpaceScope.Listed(grants.mapKeys { SpaceId(it.key) }.mapValues { permissionOf(it.value) }) }
                 ?: SpaceScope.AllSpaces
-        return Access(actor, spaces, permissionOf(caller.scope))
+        return Access(actor, spaces, permissionOf(caller.scope), agent?.manageGlobalLibrary == true)
     }
 
     fun write(

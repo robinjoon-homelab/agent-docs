@@ -9,6 +9,7 @@ import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.context
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.head
 import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleAttachDraft
 import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleConflictException
+import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleDefinitionDraft
 import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleMoveDraft
 import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleRemovalDraft
 import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleReplayRecord
@@ -28,6 +29,7 @@ import xyz.robinjoon.agentdocs.workspace.application.port.output.SpaceRepository
 import xyz.robinjoon.agentdocs.workspace.application.service.LifecycleService
 import xyz.robinjoon.agentdocs.workspace.application.service.WriteJournal
 import xyz.robinjoon.agentdocs.workspace.application.service.lifecycleFingerprint
+import xyz.robinjoon.agentdocs.workspace.domain.LibraryScope
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.Document
@@ -35,6 +37,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleAssignment
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleDefinition
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleDefinitionContent
+import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleDefinitionLocation
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleState
 import java.util.UUID
 
@@ -78,7 +81,7 @@ class LifecycleServiceTest {
                 document.id to LifecycleAssignment(definition.id, first, 2),
                 other.id to LifecycleAssignment(definition.id, second, 1),
             )
-        every { assignments.list(definition.id) } returns members
+        every { assignments.listInSpace(definition.id, space.id) } returns members
         every { documents.findHeads(members.keys.toList()) } returns listOf(head(document), head(other))
         every { documents.findByIds(listOf(document.id)) } returns listOf(document)
         every { documents.findByIds(listOf(document.id, other.id)) } returns listOf(document, other)
@@ -87,7 +90,7 @@ class LifecycleServiceTest {
         assertThat(board.cards.map { it.id }).containsExactly(document.id)
         assertThat(board.cards.single().version).isEqualTo(2)
         assertThat(board.definition.states.map(LifecycleState::id)).containsExactly(first, second)
-        assertThat(lifecycle.board(owner, space.slug, definition.id).cards.map { it.id }).containsExactly(document.id, other.id)
+        assertThat(lifecycle.board(owner, space.slug, definition.id).cards.map { it.id }).containsExactly(document.id)
     }
 
     @Test
@@ -101,7 +104,7 @@ class LifecycleServiceTest {
     @Test
     fun `attachable definitions exclude built in sources while the library keeps them`() {
         val content = LifecycleDefinitionContent("기본 양식", first, definition.states)
-        val builtIn = LifecycleDefinition.restore(UUID.randomUUID(), null, 1, content)
+        val builtIn = LifecycleDefinition.restore(UUID.randomUUID(), LifecycleDefinitionLocation(null, builtIn = true), 1, content)
         every { definitions.list(space.id) } returns listOf(builtIn)
         assertThat(lifecycle.list(editor, space.slug)).containsExactly(builtIn)
         assertThat(lifecycle.listAttachable(editor, space.slug)).isEmpty()
@@ -223,7 +226,54 @@ class LifecycleServiceTest {
         assertThat(saved.definition.states.map(LifecycleState::id)).containsExactly(first)
     }
 
-    private fun definition(scope: SpaceId = space.id): LifecycleDefinition {
+    @Test
+    fun `a read scoped delegated connection can save a global definition but cannot change a local definition`() {
+        val globalDraft = LifecycleDefinitionDraft(null, null, definition.name, first, definition.states, LibraryScope.GLOBAL)
+        val reader = WorkspaceFixtures.agentAccess(Permission.READ, setOf(space.id))
+        val delegated = reader.copy(globalLibraryDelegated = true)
+
+        assertThatThrownBy { lifecycle.save(context(editor), space.slug, globalDraft) }
+            .isInstanceOf(PermissionDeniedException::class.java)
+        assertThat(lifecycle.save(context(delegated), space.slug, globalDraft).scope).isEqualTo(LibraryScope.GLOBAL)
+        val localDraft = globalDraft.copy(id = definition.id, version = definition.version, scope = null)
+        assertThatThrownBy { lifecycle.save(context(delegated), space.slug, localDraft) }
+            .isInstanceOf(PermissionDeniedException::class.java)
+    }
+
+    @Test
+    fun `a global definition connects in another space and removal requires edit access to both actual documents`() {
+        val global = definition(null)
+        val start = global.startStateId
+        val next = global.states.last().id
+        val selection = LifecycleSelection(global.id, global.version)
+        val forOther = WorkspaceFixtures.agentAccess(Permission.EDIT, setOf(other.spaceId))
+        val limited = editor.copy(globalLibraryDelegated = true)
+        val assignment = LifecycleAssignment(global.id, start, 1)
+        val members = mapOf(document.id to assignment, other.id to assignment)
+        val ids = members.keys.sortedBy(DocumentId::value)
+        every { definitions.find(global.id) } returns global
+        every { definitions.lock(global.id) } returns global
+        every { assignments.find(other.id) } returns null
+        every { assignments.list(global.id, start) } returns members
+        every { documents.findHeads(ids) } returns listOf(head(document), head(other))
+        every { documents.lockIfFree(document.id) } returns document
+        every { documents.lockIfFree(other.id) } returns other
+
+        assertThat(lifecycle.attachNew(context(forOther), other, selection)).isEqualTo(assignment)
+        assertThatThrownBy { lifecycle.removalImpact(limited, space.slug, selection, start) }
+            .isInstanceOf(PermissionDeniedException::class.java)
+            .hasMessage("removing a lifecycle state needs edit permission")
+        val impact = lifecycle.removalImpact(owner, space.slug, selection, start)
+        val draft = LifecycleRemovalDraft(start, global.version, next, 2, impact.impactToken)
+        assertThat(impact.affectedCount).isEqualTo(2)
+        assertThatThrownBy { lifecycle.remove(context(limited), space.slug, global.id, draft) }
+            .isInstanceOf(PermissionDeniedException::class.java)
+        val removed = lifecycle.remove(context(owner), space.slug, global.id, draft)
+        assertThat(removed.movedCount).isEqualTo(2)
+        assertThat(removed.definition.states.map(LifecycleState::id)).containsExactly(next)
+    }
+
+    private fun definition(scope: SpaceId? = space.id): LifecycleDefinition {
         val start = LifecycleState(UUID.randomUUID(), "질문", "확인할 질문")
         val next = LifecycleState(UUID.randomUUID(), "검토", "검토할 자료")
         return LifecycleDefinition.create(scope, "자료 관리", start.id, listOf(start, next))

@@ -7,4 +7,5 @@ import java.util.UUID
 data class GrantChange(
     val spaces: Set<UUID>?,
     val scope: ConnectionScope?,
+    val manageGlobalLibrary: Boolean? = null,
 )

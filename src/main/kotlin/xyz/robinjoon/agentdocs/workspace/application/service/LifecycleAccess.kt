@@ -40,7 +40,7 @@ internal class LifecycleAccess(
         definition: LifecycleDefinition?,
         space: SpaceId,
         id: UUID,
-    ): LifecycleDefinition = definition?.takeIf { it.builtIn || it.spaceId == space } ?: throw LifecycleNotFoundException(id)
+    ): LifecycleDefinition = definition?.takeIf { it.spaceId == null || it.spaceId == space } ?: throw LifecycleNotFoundException(id)
 
     fun visible(
         definition: LifecycleDefinition?,

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useState } from 'react';
+import { GlobalLibraryGrant } from '../../common/GlobalLibraryGrant';
 import { useSearchParams } from 'react-router';
 import { isNotVisible } from '../../../../../application/shared/ports/errors';
 import type { ConnectionScope, OAuthRequest } from '../../../../../domain/connection/connection';
@@ -46,6 +47,7 @@ function ApprovalForm({ request, spaces }: { request: OAuthRequest; spaces: read
   const services = useServices();
   const [spaceIds, setSpaceIds] = useState<readonly string[]>([]);
   const [scope, setScope] = useState<ConnectionScope>(request.requestedScope ?? 'read');
+  const [manageGlobalLibrary, setManageGlobalLibrary] = useState(false);
   const [days, setDays] = useState(String(DEFAULT_EXPIRY_DAYS));
   const [errors, setErrors] = useState<readonly string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -70,6 +72,7 @@ function ApprovalForm({ request, spaces }: { request: OAuthRequest; spaces: read
         spaceIds,
         scope,
         expiresInDays: Number(days),
+        manageGlobalLibrary,
       });
       if (result.ok) return result.value;
       setErrors(result.error.map((error) => GRANT_ERROR_TEXT[error]));
@@ -138,6 +141,7 @@ function ApprovalForm({ request, spaces }: { request: OAuthRequest; spaces: read
             ))}
           </div>
         </fieldset>
+        <GlobalLibraryGrant checked={manageGlobalLibrary} onChange={setManageGlobalLibrary} />
         <div className="field">
           <span className="field-label">권한</span>
           <div className="segmented" role="group" aria-label="권한">

@@ -7,7 +7,11 @@ import type {
   ScriptTokenRequest,
 } from '../../../domain/connection/connection';
 
-export type ConnectionPatch = { readonly spaceIds?: readonly string[]; readonly scope?: ConnectionScope };
+export type ConnectionPatch = {
+  readonly spaceIds?: readonly string[];
+  readonly scope?: ConnectionScope;
+  readonly manageGlobalLibrary?: boolean;
+};
 
 export interface ConnectionGateway {
   list(): Promise<Connection[]>;

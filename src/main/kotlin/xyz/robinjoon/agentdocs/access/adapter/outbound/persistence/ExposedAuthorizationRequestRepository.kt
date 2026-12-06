@@ -68,6 +68,7 @@ class ExposedAuthorizationRequestRepository : AuthorizationRequestRepository {
         if (approval != null) {
             statement[AuthorizationRequestsTable.approverId] = approval.userId.value
             statement[AuthorizationRequestsTable.grantedScope] = approval.grant.scope
+            statement[AuthorizationRequestsTable.manageGlobalLibrary] = approval.grant.manageGlobalLibrary
             statement[AuthorizationRequestsTable.grantedSpaces] = approval.grant.spaces.joinToString(" ")
             statement[AuthorizationRequestsTable.lifetimeSeconds] = approval.lifetime.seconds
             statement[AuthorizationRequestsTable.codeHash] = approval.codeHash.value
@@ -114,7 +115,11 @@ class ExposedAuthorizationRequestRepository : AuthorizationRequestRepository {
             ).split(' ').filter(String::isNotEmpty).map(UUID::fromString)
         return Approval(
             UserId(requireNotNull(row[AuthorizationRequestsTable.approverId])),
-            Grant.of(spaces.toSet(), requireNotNull(row[AuthorizationRequestsTable.grantedScope])),
+            Grant.of(
+                spaces.toSet(),
+                requireNotNull(row[AuthorizationRequestsTable.grantedScope]),
+                row[AuthorizationRequestsTable.manageGlobalLibrary],
+            ),
             Duration.ofSeconds(requireNotNull(row[AuthorizationRequestsTable.lifetimeSeconds])),
             TokenHash(requireNotNull(row[AuthorizationRequestsTable.codeHash])),
         )

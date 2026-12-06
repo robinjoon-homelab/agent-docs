@@ -61,6 +61,10 @@ class TemplatesSaveTool(
                     "space" to Schemas.string("Space slug"),
                     "id" to Schemas.string("Custom template UUID, omitted for a new original or copy"),
                     "baseVersion" to Schemas.integer("Expected version of the custom template being edited"),
+                    "scope" to
+                        Schemas.string(
+                            "New original or copy: space (default) or global; global requires explicit library management delegation",
+                        ),
                     "name" to Schemas.string("Template name"),
                     "blocks" to Schemas.objects("Complete ordered native document blocks"),
                     "markdown" to Schemas.string("Ordinary document body, an alternative to native blocks"),

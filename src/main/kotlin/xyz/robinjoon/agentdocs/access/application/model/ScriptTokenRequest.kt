@@ -8,4 +8,5 @@ data class ScriptTokenRequest(
     val spaces: Set<UUID>,
     val scope: ConnectionScope,
     val lifetimeDays: Int,
+    val manageGlobalLibrary: Boolean = false,
 )

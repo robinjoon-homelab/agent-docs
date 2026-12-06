@@ -39,7 +39,13 @@ class ConnectionController(
         val issued =
             connections.issue(
                 Callers.of(principal),
-                ScriptTokenRequest(request.name, request.spaceIds.toSet(), scopeOf(request.scope), request.expiresInDays),
+                ScriptTokenRequest(
+                    request.name,
+                    request.spaceIds.toSet(),
+                    scopeOf(request.scope),
+                    request.expiresInDays,
+                    request.manageGlobalLibrary,
+                ),
             )
         val body = IssuedTokenResponse(ConnectionResponse.from(issued.connection), issued.token)
         return ResponseEntity.created(URI.create("/api/connections/${issued.connection.id}")).body(body)
@@ -51,7 +57,7 @@ class ConnectionController(
         @RequestBody request: RegrantRequest,
         principal: Principal?,
     ): ConnectionResponse {
-        val change = GrantChange(request.spaceIds?.toSet(), request.scope?.let(::scopeOf))
+        val change = GrantChange(request.spaceIds?.toSet(), request.scope?.let(::scopeOf), request.manageGlobalLibrary)
         return ConnectionResponse.from(connections.regrant(Callers.of(principal), ConnectionId(id), change))
     }
 
@@ -73,11 +79,13 @@ data class IssueTokenRequest(
     val spaceIds: List<UUID>,
     val scope: String,
     val expiresInDays: Int,
+    val manageGlobalLibrary: Boolean = false,
 )
 
 data class RegrantRequest(
     val spaceIds: List<UUID>?,
     val scope: String?,
+    val manageGlobalLibrary: Boolean? = null,
 )
 
 data class IssuedTokenResponse(
@@ -98,6 +106,7 @@ class ConnectionResponse private constructor(
     val clientHost: String? = connection.owner.client.host
     val spaceIds: List<UUID> = connection.grant.spaces.toList()
     val scope: String = connection.grant.scope.wire
+    val manageGlobalLibrary: Boolean = connection.grant.manageGlobalLibrary
     val createdAt: Instant = connection.term.createdAt
     val lastUsedAt: Instant? = connection.term.lastUsedAt
     val expiresAt: Instant = connection.term.expiresAt

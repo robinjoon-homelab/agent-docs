@@ -6,6 +6,7 @@ import org.jetbrains.exposed.v1.core.java.javaUUID
 internal object LifecycleDefinitionsTable : Table("lifecycle_definitions") {
     val id = javaUUID("id")
     val spaceId = javaUUID("space_id").nullable()
+    val builtIn = bool("built_in")
     val name = text("definition_name")
     val version = integer("version")
     val startStateId = javaUUID("start_state_id")

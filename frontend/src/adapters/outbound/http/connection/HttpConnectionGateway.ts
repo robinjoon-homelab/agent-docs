@@ -25,6 +25,7 @@ export function toConnection(value: unknown): Connection {
     clientId: optStr(source, 'clientId'),
     clientHost: optStr(source, 'clientHost'),
     spaceIds: strings(source, 'spaceIds'),
+    manageGlobalLibrary: source.manageGlobalLibrary === true,
     scope: oneOf(source, 'scope', CONNECTION_SCOPES),
     createdAt: str(source, 'createdAt'),
     lastUsedAt: optStr(source, 'lastUsedAt'),

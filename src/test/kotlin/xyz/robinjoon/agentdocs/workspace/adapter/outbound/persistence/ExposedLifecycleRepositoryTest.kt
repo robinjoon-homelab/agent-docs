@@ -17,6 +17,24 @@ class ExposedLifecycleRepositoryTest {
     fun closeDatabase() = database.close()
 
     @Test
+    fun `global custom and built in definitions both appear but a foreign local definition does not`() {
+        val (one, two) = database.inTransaction { listOf(space("one"), space("two")).map(ExposedSpaceRepository()::add) }
+        val start = LifecycleState(UUID.randomUUID(), "시작", "작업을 시작한다")
+        val global = LifecycleDefinition.create(null, "확인 작업", start.id, listOf(start))
+        val local = LifecycleDefinition.create(one.id, global.name, start.id, listOf(start))
+        database.inTransaction {
+            definitions.add(global)
+            definitions.add(local)
+        }
+
+        assertThat(database.inTransaction { definitions.list(one.id) }.filterNot { it.builtIn })
+            .containsExactlyInAnyOrder(global, local)
+        val elsewhere = database.inTransaction { definitions.list(two.id) }
+        assertThat(elsewhere.filterNot { it.builtIn }).containsExactly(global)
+        assertThat(elsewhere.filter { it.builtIn }.map { it.name }).containsExactly("자료 읽기")
+    }
+
+    @Test
     fun `stored definitions and order are scoped and the only preset is the product example`() {
         val (one, two) = database.inTransaction { listOf(space("one"), space("two")).map(ExposedSpaceRepository()::add) }
         val start = LifecycleState(UUID.randomUUID(), "모으기", "질문을 모은다")

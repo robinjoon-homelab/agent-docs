@@ -4,6 +4,7 @@ import { useServices } from '../../../../../config/ServicesContext';
 import { Dialog } from '../../common/Dialog';
 import { ErrorBox, errorMessage } from '../../common/States';
 import { useLoad } from '../../hooks/useLoad';
+import { GlobalLibraryGrant } from '../../common/GlobalLibraryGrant';
 import { ScopePicker, SpaceCheckboxes } from './ConnectionGrantFields';
 
 /** Narrows or widens what a connection may do; the change applies from the connection's next request. */
@@ -19,6 +20,7 @@ export function RegrantDialog({
   const services = useServices();
   const spaces = useLoad('regrant-spaces', () => services.spaces.list());
   const [spaceIds, setSpaceIds] = useState<readonly string[]>(connection.spaceIds);
+  const [manageGlobalLibrary, setManageGlobalLibrary] = useState(connection.manageGlobalLibrary ?? false);
   const [scope, setScope] = useState<ConnectionScope>(connection.scope);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -27,7 +29,7 @@ export function RegrantDialog({
     setBusy(true);
     setError(null);
     try {
-      await services.connections.update(connection.id, { spaceIds, scope });
+      await services.connections.update(connection.id, { spaceIds, scope, manageGlobalLibrary });
       onSaved();
     } catch (failure) {
       setError(failure);
@@ -67,6 +69,7 @@ export function RegrantDialog({
         <span className="field-label">권한</span>
         <ScopePicker value={scope} onChange={setScope} />
       </div>
+      <GlobalLibraryGrant checked={manageGlobalLibrary} onChange={setManageGlobalLibrary} />
       {error === null ? null : <p className="field-error">{errorMessage(error)}</p>}
     </Dialog>
   );

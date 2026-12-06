@@ -5,6 +5,7 @@ import type {
   LifecycleUseCases,
 } from '../../../../../application/lifecycle/lifecycleUseCases';
 import { isApiError, isNotVisible } from '../../../../../application/shared/ports/errors';
+import { libraryLabel } from '../../../../../domain/library/libraryScope';
 import { useServices } from '../../../../../config/ServicesContext';
 import { Dialog } from '../../common/Dialog';
 import { EmptyState, ErrorBox, Loading } from '../../common/States';
@@ -275,7 +276,9 @@ function AttachDialog({
               {definitions.data.map((item) => (
                 <button key={item.id} type="button" className="lifecycle-choice" onClick={() => select(item)}>
                   <strong>{item.name}</strong>
-                  <span className="muted">시작 상태 · {startState(item)?.name}</span>
+                  <span className="muted">
+                    {libraryLabel(item)} · 시작 상태 · {startState(item)?.name}
+                  </span>
                 </button>
               ))}
             </div>

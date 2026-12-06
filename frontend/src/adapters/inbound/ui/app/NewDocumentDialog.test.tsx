@@ -139,19 +139,21 @@ describe('NewDocumentDialog', () => {
 
     await screen.findByText('작성할 내용');
     fireEvent.click(screen.getByRole('button', { name: '라이프사이클 선택' }));
-    fireEvent.click(await screen.findByRole('button', { name: '초안 검토' }));
+    fireEvent.click(await screen.findByRole('button', { name: '초안 검토 · 사용자 정의 · 현재 스페이스' }));
     expect(screen.getByText('검토할 내용을 정리합니다.')).toBeDefined();
     expect(screen.queryByText('발행할 내용을 정리합니다.')).toBeNull();
     expect(screen.queryByText('자료 읽기')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '이 정의로 시작' }));
     fireEvent.click(screen.getByRole('button', { name: '선택 변경' }));
-    fireEvent.click(await screen.findByRole('button', { name: '발행 검토' }));
+    fireEvent.click(await screen.findByRole('button', { name: '발행 검토 · 사용자 정의 · 현재 스페이스' }));
     expect(screen.getByText('발행할 내용을 정리합니다.')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: /정의 목록으로/ }));
     const chooser = screen.getByRole('dialog', { name: '라이프사이클 선택' });
-    expect(within(chooser).getByRole('button', { name: '초안 검토' }).getAttribute('aria-current')).toBe(
-      'true',
-    );
+    expect(
+      within(chooser)
+        .getByRole('button', { name: '초안 검토 · 사용자 정의 · 현재 스페이스' })
+        .getAttribute('aria-current'),
+    ).toBe('true');
     fireEvent.click(within(chooser).getByRole('button', { name: '취소' }));
     fireEvent.click(screen.getByRole('button', { name: '전체 본문 보기' }));
     const preview = screen.getByRole('dialog', { name: '본문 미리보기' });

@@ -14,6 +14,8 @@ import type {
 } from '../../../../../application/lifecycle/lifecycleUseCases';
 import { isApiError } from '../../../../../application/shared/ports/errors';
 import { useServices } from '../../../../../config/ServicesContext';
+import { libraryScope, type LibraryScope } from '../../../../../domain/library/libraryScope';
+import { LibraryScopeField } from '../../common/LibraryScopeField';
 import { ErrorBox, Loading } from '../../common/States';
 import { useToast } from '../../common/Toast';
 import { useLoad } from '../../hooks/useLoad';
@@ -25,12 +27,14 @@ export function LifecycleEditor({
   spaceSlug,
   definition,
   copy = false,
+  manageGlobal = false,
   selectedId,
   onSaved,
 }: {
   spaceSlug: string;
   definition?: LifecycleDefinition;
   copy?: boolean;
+  manageGlobal?: boolean;
   selectedId?: string | null;
   onSaved: () => void;
 }) {
@@ -38,6 +42,8 @@ export function LifecycleEditor({
   const navigate = useNavigate();
   const toast = useToast();
   const [base, setBase] = useState(copy ? undefined : definition);
+  const [newScope, setNewScope] = useState<LibraryScope>('space');
+  const scope = base ? libraryScope(base) : newScope;
   const [draft, setDraft] = useState<DefinitionDraft>(() => {
     if (!definition) return { name: '', startStateId: '', states: [] };
     return copy ? copyDefinition(definition, () => crypto.randomUUID()) : asDraft(definition);
@@ -82,7 +88,8 @@ export function LifecycleEditor({
     setPending(true);
     setError(null);
     try {
-      const saved = await lifecycle.saveDefinition(spaceSlug, { ...input, opId: opIdFor(input) });
+      const request = { ...input, scope };
+      const saved = await lifecycle.saveDefinition(spaceSlug, { ...request, opId: opIdFor(request) });
       const selectedIndex = draft.states.findIndex((state) => state.id === selected?.id);
       onSaved();
       toast('정의를 저장했습니다');
@@ -183,6 +190,11 @@ export function LifecycleEditor({
             onChange={(event) => setDraft({ ...draft, name: event.target.value })}
           />
         </label>
+        <LibraryScopeField
+          value={scope}
+          onChange={!base && manageGlobal ? setNewScope : undefined}
+          disabled={pending}
+        />
         <section className="card lifecycle-editor-card" aria-label="상태 순서와 편집">
           <div className="lifecycle-editor-heading">
             <h2>상태 순서</h2>

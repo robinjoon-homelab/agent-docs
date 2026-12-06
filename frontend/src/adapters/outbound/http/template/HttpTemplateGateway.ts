@@ -16,6 +16,7 @@ function templateSummary(value: unknown): TemplateSummary {
     name: str(source, 'name'),
     version: num(source, 'version'),
     builtIn: bool(source, 'builtIn'),
+    scope: source.scope === 'global' || source.scope === 'space' ? source.scope : undefined,
   };
 }
 

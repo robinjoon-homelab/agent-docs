@@ -27,6 +27,7 @@ function toDefinition(value: unknown): LifecycleDefinition {
     name: str(definition, 'name'),
     version: num(definition, 'version'),
     builtIn: bool(definition, 'builtIn'),
+    scope: definition.scope === 'global' || definition.scope === 'space' ? definition.scope : undefined,
     startStateId: str(definition, 'startStateId'),
     states: list(definition.states, toState, 'states'),
   };

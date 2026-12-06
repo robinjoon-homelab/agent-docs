@@ -3,7 +3,11 @@ package xyz.robinjoon.agentdocs.access.adapter.outbound.persistence
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.core.less
+import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.Query
 import org.jetbrains.exposed.v1.jdbc.batchInsert
@@ -52,6 +56,23 @@ class ExposedConnectionRepository : ConnectionRepository {
 
     override fun findById(id: ConnectionId): Connection? = select { ConnectionsTable.id eq id.value }.singleOrNull()?.toConnection()
 
+    override fun findByIdForUpdate(id: ConnectionId): Connection? =
+        select { ConnectionsTable.id eq id.value }.forUpdate().singleOrNull()?.toConnection()
+
+    // A request recording last use may have read the connection just before an owner changed its grant.
+    override fun recordUse(
+        id: ConnectionId,
+        at: Instant,
+    ) {
+        val timestamp = utc(at)
+        ConnectionsTable.update({
+            (ConnectionsTable.id eq id.value) and ConnectionsTable.revokedAt.isNull() and
+                (ConnectionsTable.lastUsedAt.isNull() or (ConnectionsTable.lastUsedAt less timestamp))
+        }) {
+            it[lastUsedAt] = timestamp
+        }
+    }
+
     override fun findByAccessHash(hash: TokenHash): Connection? =
         select {
             ConnectionsTable.accessHash eq hash.value
@@ -70,6 +91,7 @@ class ExposedConnectionRepository : ConnectionRepository {
         connection: Connection,
     ) {
         statement[ConnectionsTable.scope] = connection.grant.scope
+        statement[ConnectionsTable.manageGlobalLibrary] = connection.grant.manageGlobalLibrary
         statement[ConnectionsTable.expiresAt] = utc(connection.term.expiresAt)
         statement[ConnectionsTable.revokedAt] = connection.term.revokedAt?.let(::utc)
         statement[ConnectionsTable.lastUsedAt] = connection.term.lastUsedAt?.let(::utc)
@@ -99,7 +121,8 @@ class ExposedConnectionRepository : ConnectionRepository {
                 this[ConnectionsTable.kind],
                 ClientRef(this[ConnectionsTable.clientId], this[ConnectionsTable.clientName], this[ConnectionsTable.clientHost]),
             )
-        return Connection.restore(ConnectionId(id), owner, Grant.of(spaces.toSet(), this[ConnectionsTable.scope]), stateOf(this))
+        val grant = Grant.of(spaces.toSet(), this[ConnectionsTable.scope], this[ConnectionsTable.manageGlobalLibrary])
+        return Connection.restore(ConnectionId(id), owner, grant, stateOf(this))
     }
 
     private fun stateOf(row: ResultRow): ConnectionState {

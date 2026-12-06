@@ -12,6 +12,8 @@ internal object InlineMarkdown {
 
     fun assetIds(markdown: String): Set<AssetId> = buildSet { visitAssets(markdown) { id, _ -> add(id) } }
 
+    fun linkDestinations(markdown: String): List<String> = buildList { visitLinks(markdown) { target, _ -> add(target) } }
+
     fun rewriteAssetLinks(
         markdown: String,
         pathOf: (AssetId) -> String?,
@@ -33,17 +35,26 @@ internal object InlineMarkdown {
         markdown: String,
         visit: (AssetId, IntRange) -> Unit,
     ) {
+        visitLinks(markdown) { target, range ->
+            if (assetDestination.matches(target)) visit(AssetId(UUID.fromString(target.removePrefix("asset:"))), range)
+        }
+    }
+
+    private fun visitLinks(
+        markdown: String,
+        visit: (String, IntRange) -> Unit,
+    ) {
         var index = 0
         while (index < markdown.length) {
-            if (markdown[index] == '[') visitAssetAt(markdown, index, visit)
+            if (markdown[index] == '[') visitLinkAt(markdown, index, visit)
             index = scanAt(markdown, index, inLink = false)?.next ?: (index + 1)
         }
     }
 
-    private fun visitAssetAt(
+    private fun visitLinkAt(
         markdown: String,
         index: Int,
-        visit: (AssetId, IntRange) -> Unit,
+        visit: (String, IntRange) -> Unit,
     ) {
         val labelEnd = linkTextEnd(markdown, index)
         if (labelEnd < 0) return
@@ -51,8 +62,7 @@ internal object InlineMarkdown {
         if (end <= labelEnd) return
         val start = labelEnd + 2
         val range = if (markdown[start] == '<') start + 1 until end - 2 else start until end - 1
-        val target = markdown.substring(range)
-        if (assetDestination.matches(target)) visit(AssetId(UUID.fromString(target.removePrefix("asset:"))), range)
+        visit(markdown.substring(range), range)
     }
 
     private val assetDestination = Regex("asset:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")

@@ -20,6 +20,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.InvalidLifecycleException
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleDefinition
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleDefinitionContent
+import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleDefinitionLocation
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleState
 import java.util.UUID
 
@@ -66,6 +67,7 @@ class ExposedLifecycleRepository : LifecycleRepository {
         LifecycleDefinitionsTable.insert {
             it[id] = definition.id
             it[spaceId] = definition.spaceId?.value
+            it[builtIn] = definition.builtIn
             it[name] = definition.name
             it[version] = definition.version
             it[startStateId] = definition.startStateId
@@ -141,7 +143,7 @@ class ExposedLifecycleRepository : LifecycleRepository {
         val row = rows.first()
         return LifecycleDefinition.restore(
             row[LifecycleDefinitionsTable.id],
-            row[LifecycleDefinitionsTable.spaceId]?.let(::SpaceId),
+            LifecycleDefinitionLocation(row[LifecycleDefinitionsTable.spaceId]?.let(::SpaceId), row[LifecycleDefinitionsTable.builtIn]),
             row[LifecycleDefinitionsTable.version],
             LifecycleDefinitionContent(
                 row[LifecycleDefinitionsTable.name],

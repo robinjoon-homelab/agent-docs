@@ -86,6 +86,18 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('라이프사이클 화면', () => {
+  it('편집자는 전역 원본을 읽고 로컬 사본을 만들 수 있다', async () => {
+    const shared: LifecycleDefinition = { ...stored, scope: 'global' };
+    setup('view=edit&definition=definition', { getDefinition: () => Promise.resolve(shared) });
+    await screen.findByText(/사용자 정의 · 모든 스페이스/);
+    expect(screen.queryByRole('link', { name: '정의 편집' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '정의 저장' })).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: '정의 복제' }));
+    await screen.findByText('사용 범위 · 현재 스페이스');
+    expect(screen.queryByRole('combobox', { name: '사용 범위' })).toBeNull();
+    expect(screen.getByRole('button', { name: '정의 저장' })).toBeDefined();
+  });
+
   it('일괄 제거를 취소하고 다시 확정해도 편집 중인 이름과 다른 상태의 입력을 보존한다', async () => {
     let saved = stored;
     setup('view=edit&definition=definition&state=fact-check', {

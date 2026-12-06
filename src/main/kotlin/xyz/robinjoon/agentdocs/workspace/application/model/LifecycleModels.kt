@@ -1,5 +1,6 @@
 package xyz.robinjoon.agentdocs.workspace.application.model
 
+import xyz.robinjoon.agentdocs.workspace.domain.LibraryScope
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleAssignment
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleDefinition
@@ -12,6 +13,7 @@ data class LifecycleDefinitionDraft(
     val name: String,
     val startStateId: UUID,
     val states: List<LifecycleState>,
+    val scope: LibraryScope? = null,
 )
 
 data class LifecycleSelection(

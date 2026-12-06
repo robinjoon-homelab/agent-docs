@@ -65,9 +65,10 @@ class AuthorizationService(
         val request = pending(caller, id, requests::findByIdForUpdate)
         val (code, hash) = Tokens.next(secrets, Tokens.CODE)
         val lifetime = ConnectionTerm.lifetimeOf(approval.lifetimeDays)
+        val grant = Grant.of(approval.spaces, approval.scope, approval.manageGlobalLibrary)
         val approved =
             requests.update(
-                request.approve(Approval(UserId(caller.userId), Grant.of(approval.spaces, approval.scope), lifetime, hash), journal.now()),
+                request.approve(Approval(UserId(caller.userId), grant, lifetime, hash), journal.now()),
             )
         val client = clients.find(request.ask.clientId)
         journal.recordConnection(

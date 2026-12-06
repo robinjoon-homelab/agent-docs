@@ -13,6 +13,7 @@ import xyz.robinjoon.agentdocs.workspace.application.port.output.AssetRepository
 import xyz.robinjoon.agentdocs.workspace.application.port.output.SpaceRepository
 import xyz.robinjoon.agentdocs.workspace.application.port.output.TemplateRepository
 import xyz.robinjoon.agentdocs.workspace.domain.Access
+import xyz.robinjoon.agentdocs.workspace.domain.LibraryScope
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.AssetReferences
@@ -29,6 +30,7 @@ class TemplateService(
     private val journal: WriteJournal,
     private val assets: AssetRepository,
     builtIns: List<DocumentTemplate>,
+    private val publicUrl: String,
 ) : TemplateUseCase {
     private val originals = builtIns.associateBy { it.id }
 
@@ -52,9 +54,19 @@ class TemplateService(
         space: SpaceSlug,
         draft: TemplateDraft,
     ): DocumentTemplate {
-        val spaceId = requireSpace(context.access, space, Permission.EDIT)
-        journal.replayed(context, SAVE)?.let { return replay(spaceId, it) }
-        val saved = if (draft.id == null) create(spaceId, draft) else revise(spaceId, draft.id, draft)
+        val spaceId = requireSpace(context.access, space)
+        val original = draft.id?.let { lock(spaceId, it) }
+        if (original?.builtIn == true) {
+            Permissions.requireLibraryWrite(context.access, spaceId, LibraryScope.SPACE)
+            throw InvalidTemplateException("built-in templates are read-only; save a copy to edit")
+        }
+        val scope = original?.scope ?: draft.scope ?: LibraryScope.SPACE
+        Permissions.requireLibraryWrite(context.access, spaceId, scope)
+        if (original != null && draft.scope != null && draft.scope != scope) {
+            throw InvalidTemplateException("template scope cannot change; save a copy")
+        }
+        journal.replayed(context, SAVE)?.let { return replay(spaceId, scope, it) }
+        val saved = if (original == null) create(scope.spaceId(spaceId), draft) else revise(original, draft)
         if (context.operationId != null) remember(context, saved)
         return saved
     }
@@ -72,29 +84,32 @@ class TemplateService(
     }
 
     private fun create(
-        spaceId: SpaceId,
+        spaceId: SpaceId?,
         draft: TemplateDraft,
     ): DocumentTemplate {
         if (draft.baseVersion != null) throw InvalidTemplateException("a new template cannot have a base version")
         val created = DocumentTemplate.create(spaceId, draft.name, draft.blocks)
-        requireAssets(spaceId, created.blocks)
+        requirePublication(created)
         templates.add(created)
         return created
     }
 
     private fun revise(
-        spaceId: SpaceId,
-        id: UUID,
+        original: DocumentTemplate,
         draft: TemplateDraft,
     ): DocumentTemplate {
         val version = draft.baseVersion ?: throw InvalidTemplateException("editing a template requires its base version")
-        val original = lock(spaceId, id)
         val revised = original.revise(version, draft.name, draft.blocks)
         if (revised.version != original.version) {
-            requireAssets(spaceId, revised.blocks)
+            requirePublication(revised)
             templates.update(revised)
         }
         return revised
+    }
+
+    private fun requirePublication(template: DocumentTemplate) {
+        val space = template.spaceId
+        if (space == null) GlobalTemplatePublication.requireShareable(template.blocks, publicUrl) else requireAssets(space, template.blocks)
     }
 
     private fun requireAssets(
@@ -131,10 +146,12 @@ class TemplateService(
 
     private fun replay(
         spaceId: SpaceId,
+        scope: LibraryScope,
         record: OperationRecord,
     ): DocumentTemplate {
         val selection = VersionedTemplate(record.target, requireNotNull(record.revision))
-        return templates.findSaved(spaceId, selection) ?: throw InvalidTemplateException("the template save result is unavailable")
+        return templates.findSaved(spaceId, selection)?.takeIf { it.scope == scope }
+            ?: throw InvalidTemplateException("the template save result is unavailable for this scope")
     }
 
     private fun remember(

@@ -21,6 +21,7 @@ import xyz.robinjoon.agentdocs.workspace.application.service.TemplateService
 import xyz.robinjoon.agentdocs.workspace.application.service.WriteJournal
 import xyz.robinjoon.agentdocs.workspace.domain.Access
 import xyz.robinjoon.agentdocs.workspace.domain.Actor
+import xyz.robinjoon.agentdocs.workspace.domain.LibraryScope
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceScope
@@ -58,7 +59,8 @@ class TemplateServiceTest {
     private val spaces = mockk<SpaceRepository> { every { findBySlug(space.slug) } returns space }
     private val journal = mockk<WriteJournal>(relaxUnitFun = true) { every { replayed(any(), any()) } returns null }
     private val assets = mockk<AssetRepository>()
-    private val service = TemplateService(templates, spaces, journal, assets, BuiltInDocumentTemplates.originals)
+    private val service =
+        TemplateService(templates, spaces, journal, assets, BuiltInDocumentTemplates.originals, "https://docs.example.org")
     private val actor = Actor.human(UUID.randomUUID(), "editor")
     private val editor = access(Permission.EDIT)
 
@@ -192,6 +194,68 @@ class TemplateServiceTest {
         val draft = TemplateDraft(original.id, original.version, "양식", emptyList())
 
         assertThat(service.save(write(editor, "no-change"), space.slug, draft)).isSameAs(original)
+    }
+
+    @Test
+    fun `global templates require management while reading and copying use space permission`() {
+        val draft = TemplateDraft(null, null, "공유 기록", emptyList(), LibraryScope.GLOBAL)
+        val reader = WorkspaceFixtures.agentAccess(Permission.READ, setOf(space.id))
+        val delegated = reader.copy(globalLibraryDelegated = true)
+
+        assertThatThrownBy { service.save(write(editor), space.slug, draft) }.isInstanceOf(PermissionDeniedException::class.java)
+        val global = service.save(write(delegated), space.slug, draft)
+        every { templates.find(space.id, global.id) } returns global
+        every { templates.findForWrite(space.id, global.id) } returns global
+        assertThat(global.scope).isEqualTo(LibraryScope.GLOBAL)
+        assertThat(global.builtIn).isFalse()
+        assertThat(service.read(reader, space.slug, global.id)).isEqualTo(global)
+        assertThat(service.instantiate(editor, space.slug, VersionedTemplate(global.id, 1))).isEmpty()
+        assertThatThrownBy {
+            service.save(write(editor), space.slug, draft.copy(id = global.id, baseVersion = 1, scope = null))
+        }.isInstanceOf(PermissionDeniedException::class.java)
+        assertThatThrownBy {
+            service.save(write(delegated), space.slug, draft.copy(id = global.id, baseVersion = 1, scope = LibraryScope.SPACE))
+        }.isInstanceOf(InvalidTemplateException::class.java)
+        assertThat(service.save(write(editor), space.slug, draft.copy(scope = null)).spaceId).isEqualTo(space.id)
+    }
+
+    @Test
+    fun `global publication rejects the whole drawing and restricted links without naming their targets`() {
+        val owner = WorkspaceFixtures.ownerAccess
+        val drawing = DrawingBlock(BlockId("drawing"), AssetId(UUID.randomUUID()), AssetId(UUID.randomUUID()), "")
+        val draft = TemplateDraft(null, null, "공유 기록", emptyList(), LibraryScope.GLOBAL)
+        val restricted =
+            listOf(
+                "doc:private",
+                "/d/private",
+                "https://docs.example.org/d/private",
+                "https://docs.example.org/api/assets/private/content",
+                "http://docs.example.org:80/api/documents/private",
+                "https://docs.example.org./s/private/d/document",
+                "https://docs.example.org/assets/../d/private",
+                "https://docs.example.org/assets/%2e%2e%2fd/private",
+            ).map { Paragraph(BlockId("link"), InlineText("[자료]($it)")) }
+
+        (listOf(drawing) + restricted).forEach { block ->
+            assertThatThrownBy { service.save(write(owner), space.slug, draft.copy(blocks = listOf(block))) }
+                .isInstanceOf(InvalidTemplateException::class.java)
+                .hasMessage("replace space attachments and private links before saving this global template")
+        }
+    }
+
+    @Test
+    fun `global publication accepts external document-like paths and public instance documentation and assets`() {
+        val owner = WorkspaceFixtures.ownerAccess
+        val references =
+            listOf(
+                "https://discuss.flarum.org/d/38830/6",
+                "https://example.org/api/documents/example",
+                "https://docs.example.org/docs/index.html#templates",
+                "https://docs.example.org/assets/logo.png",
+            ).mapIndexed { index, url -> Paragraph(BlockId("link$index"), InlineText("[자료]($url)")) }
+        val draft = TemplateDraft(null, null, "공유 기록", references, LibraryScope.GLOBAL)
+
+        assertThat(service.save(write(owner), space.slug, draft).blocks).containsExactlyElementsOf(references)
     }
 
     private fun uploaded(

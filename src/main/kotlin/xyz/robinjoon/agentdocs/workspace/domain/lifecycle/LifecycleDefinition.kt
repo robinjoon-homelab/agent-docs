@@ -1,6 +1,7 @@
 package xyz.robinjoon.agentdocs.workspace.domain.lifecycle
 
 import xyz.robinjoon.agentdocs.domain.AggregateRoot
+import xyz.robinjoon.agentdocs.workspace.domain.LibraryScope
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import java.util.Collections
 import java.util.UUID
@@ -9,7 +10,7 @@ import java.util.UUID
 @ConsistentCopyVisibility
 data class LifecycleDefinition private constructor(
     val id: UUID,
-    val spaceId: SpaceId?,
+    private val location: LifecycleDefinitionLocation,
     val name: String,
     val version: Int,
     val startStateId: UUID,
@@ -23,7 +24,9 @@ data class LifecycleDefinition private constructor(
         requireState(startStateId)
     }
 
-    val builtIn: Boolean get() = spaceId == null
+    val spaceId: SpaceId? get() = location.spaceId
+    val builtIn: Boolean get() = location.builtIn
+    val scope: LibraryScope get() = if (spaceId == null) LibraryScope.GLOBAL else LibraryScope.SPACE
 
     fun requireState(id: UUID): LifecycleState =
         states.firstOrNull { it.id == id } ?: throw InvalidLifecycleException("state is not in this lifecycle definition")
@@ -65,12 +68,18 @@ data class LifecycleDefinition private constructor(
 
     companion object {
         fun create(
-            spaceId: SpaceId,
+            spaceId: SpaceId?,
             name: String,
             startStateId: UUID,
             states: List<LifecycleState>,
         ): LifecycleDefinition {
-            val draft = restore(UUID.randomUUID(), spaceId, 1, LifecycleDefinitionContent(name, startStateId, states))
+            val draft =
+                restore(
+                    UUID.randomUUID(),
+                    LifecycleDefinitionLocation(spaceId, builtIn = false),
+                    1,
+                    LifecycleDefinitionContent(name, startStateId, states),
+                )
             val freshIds = draft.states.associate { it.id to UUID.randomUUID() }
             return draft.copy(
                 startStateId = freshIds.getValue(startStateId),
@@ -80,13 +89,22 @@ data class LifecycleDefinition private constructor(
 
         internal fun restore(
             id: UUID,
-            spaceId: SpaceId?,
+            location: LifecycleDefinitionLocation,
             version: Int,
             content: LifecycleDefinitionContent,
         ): LifecycleDefinition =
-            LifecycleDefinition(id, spaceId, content.name.trim(), version, content.startStateId, snapshot(content.states))
+            LifecycleDefinition(id, location, content.name.trim(), version, content.startStateId, snapshot(content.states))
 
         private fun snapshot(states: List<LifecycleState>): List<LifecycleState> = Collections.unmodifiableList(states.toList())
+    }
+}
+
+internal data class LifecycleDefinitionLocation(
+    val spaceId: SpaceId?,
+    val builtIn: Boolean,
+) {
+    init {
+        require(!builtIn || spaceId == null) { "built-in definitions are shared" }
     }
 }
 

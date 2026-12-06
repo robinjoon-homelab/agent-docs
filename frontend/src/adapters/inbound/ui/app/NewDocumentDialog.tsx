@@ -4,6 +4,7 @@ import { NEW_DOCUMENT_ERROR_TEXT } from '../../../../application/document/docume
 import type { LifecycleDefinition } from '../../../../application/lifecycle/lifecycleUseCases';
 import { isApiError, isNotVisible } from '../../../../application/shared/ports/errors';
 import type { TemplateSummary } from '../../../../application/template/ports/TemplateGateway';
+import { libraryLabel } from '../../../../domain/library/libraryScope';
 import { useServices } from '../../../../config/ServicesContext';
 import type { FlowFrame } from '../../../../domain/document/block';
 import { documentHref, normalizePath } from '../../../../domain/document/document';
@@ -194,10 +195,12 @@ function LifecycleDialog({
                   key={definition.id}
                   type="button"
                   autoFocus={screen.id === definition.id}
+                  aria-label={[definition.name, libraryLabel(definition)].join(' · ')}
                   aria-current={selected?.id === definition.id ? 'true' : undefined}
                   onClick={() => setScreen({ step: 'detail', id: definition.id })}
                 >
                   <strong>{definition.name}</strong>
+                  <span className="muted small">{libraryLabel(definition)}</span>
                   {selected?.id === definition.id && (
                     <span className="muted" aria-hidden="true">
                       현재 선택

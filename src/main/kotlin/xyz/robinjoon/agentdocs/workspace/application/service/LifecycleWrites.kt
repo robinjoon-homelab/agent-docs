@@ -9,6 +9,7 @@ import xyz.robinjoon.agentdocs.workspace.application.model.OperationRecord
 import xyz.robinjoon.agentdocs.workspace.application.model.OperationResultState
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
 import xyz.robinjoon.agentdocs.workspace.application.port.output.LifecycleReplayStore
+import xyz.robinjoon.agentdocs.workspace.domain.LibraryScope
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import java.security.MessageDigest
 import java.util.HexFormat
@@ -58,10 +59,11 @@ internal data class LifecycleOperation(
 internal fun lifecycleSaveFingerprint(
     space: SpaceId,
     draft: LifecycleDefinitionDraft,
+    scope: LibraryScope,
 ): String =
     lifecycleFingerprint(
         listOf(space, draft.id, draft.version, draft.name, draft.startStateId) +
-            draft.states.flatMap { listOf(it.id, it.name, it.meaning) },
+            draft.states.flatMap { listOf(it.id, it.name, it.meaning) } + listOfNotNull(scope.takeIf { it == LibraryScope.GLOBAL }),
     )
 
 internal fun lifecycleFingerprint(fields: List<Any?>): String {

@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import type { TemplateSummary } from '../../../../../application/template/ports/TemplateGateway';
+import { LIBRARY_SCOPE_LABEL, libraryScope } from '../../../../../domain/library/libraryScope';
 import { useServices } from '../../../../../config/ServicesContext';
 import { Dialog } from '../../common/Dialog';
 import { ErrorBox, Loading } from '../../common/States';
@@ -23,17 +24,19 @@ export function TemplateChoices({
   onManage: () => void;
 }) {
   const entries = templates.data ?? [];
-  const choice = (id: string | null, name: string) => (
+  const choice = (id: string | null, name: string, scope?: string) => (
     <label className={id === selectedId ? 'selected' : undefined} key={id ?? 'blank'}>
       <input
         type="radio"
         name="new-document-template"
+        aria-label={scope ? [name, scope].join(' · ') : undefined}
         checked={id === selectedId}
         onChange={() => onSelect(id)}
       />
       <span>
         <strong>{name}</strong>
         {id === null && <small>본문 없이 시작</small>}
+        {scope && <small>{scope}</small>}
       </span>
     </label>
   );
@@ -55,13 +58,15 @@ export function TemplateChoices({
       {templates.state === 'error' && <ErrorBox error={templates.error} onRetry={templates.reload} />}
       <div className="new-document-template-groups">
         <div className="new-document-template-group">
-          <span className="muted">기본 제공</span>
+          <span className="muted">기본 제공 · 모든 스페이스</span>
           {entries.filter((item) => item.builtIn).map((item) => choice(item.id, item.name))}
           {choice(null, '빈 문서')}
         </div>
         <div className="new-document-template-group">
-          <span className="muted">내가 만든 템플릿</span>
-          {entries.filter((item) => !item.builtIn).map((item) => choice(item.id, item.name))}
+          <span className="muted">사용자 정의</span>
+          {entries
+            .filter((item) => !item.builtIn)
+            .map((item) => choice(item.id, item.name, LIBRARY_SCOPE_LABEL[libraryScope(item)]))}
         </div>
       </div>
     </fieldset>
