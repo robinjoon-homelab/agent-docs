@@ -15,6 +15,11 @@ class FlowDesignAuthorTool(
             title = "Add a design screen, component or child layer",
             description =
                 "Create an editable v4 block from one div, section or button root. " +
+                    "Before authoring, use flow_design_read with view=library to find existing components and tokens. " +
+                    "For shared styles, get the tokens block ID from flow_design_read with view=blocks and kind=tokens, " +
+                    "then pass it in docs_read blocks. Reuse suitable components with flow-use[component], tokens with var(--token), " +
+                    "and shared styles with class. Use data-input-<name> for declared component inputs. " +
+                    "For instance property overrides, edit the v4 block with docs_edit. " +
                     "Use p/span text, strong/em/del runs, flex/grid, svg with M/L/C/Z paths, :root color tokens, " +
                     "simple CSS classes, template[data-component] or flow-use[component]. Unsupported markup reports its position. " +
                     "Example: <section><p>Title</p></section>. Read baseVersion first and reuse opId on retry.",

@@ -27,7 +27,8 @@ class JsonFlowDesignValidator(
             throw InvalidDocumentException("the previous design must belong to the same document")
         }
         DesignSchema.validate(candidate)
-        return DesignGraphRules.validate(candidate) + DesignOccurrenceRules.validate(candidate, previous)
+        return DesignGraphRules.validate(candidate) + DesignOccurrenceRules.validate(candidate, previous) +
+            DesignReuseWarnings().collect(candidate)
     }
 
     private fun parse(source: String): JsonNode =

@@ -15,7 +15,8 @@ import java.time.Duration
 import java.util.zip.GZIPInputStream
 
 class JsonFlowDesignValidatorTest {
-    private val validator = JsonFlowDesignValidator(JsonMapper.builder().build())
+    private val mapper = JsonMapper.builder().build()
+    private val validator = JsonFlowDesignValidator(mapper)
 
     @Test
     fun `accepted unknown tokens carry their owning design block`() {
@@ -24,6 +25,60 @@ class JsonFlowDesignValidatorTest {
         assertThat(warning.designId).isEqualTo("screen")
         assertThat(warning.code).isEqualTo("missingToken")
         assertThat(warning.detail).isEqualTo("gone")
+    }
+
+    @Test
+    fun `warns for repeated inline structures and component sources while accepting unchanged or restored content`() {
+        val first = """{"kind":"text","id":"label","text":"Save","style":{"text":{"color":"#345"}}}"""
+        val second = """{"kind":"text","id":"title","text":"Cancel","style":{"text":{"color":{"token":"accent"}}}}"""
+        val unique = """{"kind":"text","id":"heading","text":"Intro","style":{"text":{"size":20}}}"""
+        val box = """{"kind":"box","id":"raw","layout":{"mode":"free"},"children":[$first,$second,$unique]}"""
+        val badge = component("badge", first)
+        val badgeCopy = component("badge-copy", second)
+        val card = component("card", "$first,$second,$unique")
+        val instance = """{"kind":"instance","id":"placed","component":"badge"}"""
+        val source = document("$box,$instance", badge, badgeCopy, card)
+        val revised = source.replace("Cancel", "Continue")
+        val expectedCodes = setOf("repeatedStructure", "useComponent", "duplicateComponent", "unusedComponent")
+
+        val warnings = validator.validate(source).filterNot { it.code == "missingToken" }
+        assertThat(warnings.map { it.code }.toSet()).isEqualTo(expectedCodes)
+        assertThat(warnings.single { it.code == "repeatedStructure" }.detail).contains("screen/label", "screen/title")
+        assertThat(warnings.single { it.code == "useComponent" }.detail).contains("screen/raw", "card/root")
+        assertThat(warnings.single { it.code == "duplicateComponent" }.detail).contains("badge/root", "badge-copy/root")
+        assertThat(warnings.filter { it.code == "unusedComponent" }.map { it.designId }).containsExactly("badge-copy", "card")
+        assertThat(validator.validate(source, source).filterNot { it.code == "missingToken" }).isEqualTo(warnings)
+        assertThat(validator.validate(revised, source).filterNot { it.code == "missingToken" }).isEqualTo(warnings)
+        assertThat(validator.validate(source, revised).filterNot { it.code == "missingToken" }).isEqualTo(warnings)
+    }
+
+    @Test
+    fun `recommends a variant for an identical override on separate instances of the same component`() {
+        val label = """{"kind":"text","id":"label","text":"Default"}"""
+        val override = """{"op":"set","target":{"owner":"badge","node":"label"},"fields":{"text":"Featured"}}"""
+        val first = """{"kind":"instance","id":"first","component":"badge","overrides":[$override]}"""
+        val second = first.replace("first", "second")
+        val third = first.replace("first", "third").replace("Featured", "Other")
+        val badge = component("badge", label)
+
+        val warning = validator.validate(document("$first,$second,$third", badge)).single()
+
+        assertThat(warning.code).isEqualTo("repeatedOverride")
+        assertThat(warning.designId).isEqualTo("screen")
+        assertThat(warning.detail).contains("badge/label", "부품 변형", "screen/first", "screen/second").doesNotContain("third", "Featured")
+        assertThat(validator.validate(document("$first,$third", badge))).isEmpty()
+    }
+
+    @Test
+    fun `groups unused sources and limits examples for a document with 26383 blocks`() {
+        val sources = (1..26_381).map { component("badge-$it", "") }.toTypedArray()
+        val source = mapper.readTree(document("", *sources))
+
+        val warnings = DesignReuseWarnings().collect(source)
+
+        assertThat(warnings.filter { it.code == "unusedComponent" }).hasSize(6)
+        assertThat(warnings.last().detail).contains("26376")
+        assertThat(warnings.single { it.code == "duplicateComponent" }.detail).contains("26381", "badge-1/root", "badge-2/root")
     }
 
     @ParameterizedTest
@@ -111,7 +166,7 @@ class JsonFlowDesignValidatorTest {
 
         // Validation used to grow about threefold per nesting level, so a regression cannot finish in this budget.
         assertTimeoutPreemptively(Duration.ofSeconds(10)) {
-            assertThat(validator.validate(source)).isEmpty()
+            assertThat(validator.validate(source).map { it.code }).containsExactly("repeatedStructure")
             assertThatThrownBy { validator.validate(invalid) }
                 .isInstanceOf(InvalidDocumentException::class.java)
                 .hasMessage("invalid flow-design v4 schema at /blocks/1/root/children/0${"/children/0".repeat(depth)} (text leaf)")
@@ -148,9 +203,21 @@ class JsonFlowDesignValidatorTest {
             .hasMessage("invalid flow-design v4 schema at /blocks/2 ($label)")
     }
 
-    private fun document(node: String): String =
+    private fun document(
+        node: String,
+        vararg blocks: String,
+    ): String =
         """{"id":"doc","blocks":[{"kind":"settings","id":"cfg","modelVersion":4,"frame":"phone","idPrefix":"F","nextScreen":2},""" +
-            """{"id":"screen","kind":"screen","code":"F-01","name":"screen","root":{"kind":"box","id":"root","layout":{"mode":"free"},"children":[$node]}}]}"""
+            """{"id":"screen","kind":"screen","code":"F-01","name":"screen",""" +
+            """"root":{"kind":"box","id":"root","layout":{"mode":"free"},"children":[$node]}}""" +
+            blocks.joinToString("") { ",$it" } + "]}"
+
+    private fun component(
+        id: String,
+        children: String,
+    ): String =
+        """{"kind":"component","id":"$id","name":"$id","props":[],""" +
+            """"root":{"kind":"box","id":"root","layout":{"mode":"free"},"children":[$children]}}"""
 
     companion object {
         @JvmStatic

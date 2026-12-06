@@ -177,6 +177,19 @@ export function toSaveResult(value: unknown): SavedContent {
     revision: num(source, 'revision'),
     version: num(source, 'version'),
     blocks: list(source.blocks, toStoredBlock),
+    ...(Array.isArray(source.warnings)
+      ? {
+          warnings: list(source.warnings, (value) => {
+            const warning = obj(value, 'save warning');
+            const detail = optStr(warning, 'detail');
+            return {
+              blockId: str(warning, 'blockId'),
+              code: str(warning, 'code'),
+              ...(detail === null ? {} : { detail }),
+            };
+          }),
+        }
+      : {}),
   };
 }
 

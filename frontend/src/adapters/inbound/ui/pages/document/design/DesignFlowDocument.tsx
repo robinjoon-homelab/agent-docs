@@ -610,6 +610,16 @@ export function DesignFlowDocument({
           {message}
         </p>
       )}
+      {s.saveWarnings.length > 0 && (
+        <details className="warning-box">
+          <summary>저장 경고 {s.saveWarnings.length}건</summary>
+          <ul>
+            {s.saveWarnings.map((warning, index) => (
+              <li key={index}>{warning.detail ?? warning.code}</li>
+            ))}
+          </ul>
+        </details>
+      )}
       {!validScope ? (
         <div className="flow-delete-confirm" role="alert">
           이 화면 또는 상태를 찾을 수 없습니다.{' '}

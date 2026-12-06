@@ -1289,9 +1289,14 @@ include::{snippets}/flow-design-create/http-request.adoc[]
 
 에이전트는 `flow_design_read`에서 화면·상태를 찾고 해당 화면에서 후보와 해시를 읽습니다. `view: library`로 공통 컴포넌트와 토큰을 찾고, 컴포넌트의 모델 ID를 `owner`로 전달해 속성·변형만 읽을 수 있습니다. `flow_design_patch`는 선택한 상태의 속성을 바꾸며, 해시가 어긋나면 409로 변경 전체를 중단합니다. `flow_design_author`는 문서의 편집 가능한 레이어로 HTML/CSS/SVG를 변환합니다. REST와 CLI는 같은 JSON을 사용합니다.
 
+``flow_design_author``를 호출하기 전에 ``flow_design_read``의 ``view=library``로 기존 부품과 토큰을 확인합니다. 공유 스타일은 ``view=blocks, kind=tokens``로 저장 블록 ID를 찾고 ``docs_read``의 ``blocks``에 그 ID를 넘겨 확인합니다. 맞는 항목은 ``flow-use[component]``, ``var(--token)``, 공유 스타일 ``class``로 재사용합니다. 선언된 부품 입력은 ``data-input-<name>``으로 전달하고, 인스턴스 속성 덮어쓰기는 ``docs_edit``에서 v4 블록을 편집합니다. 사전 조회는 작성 권고입니다.
+
+v4 디자인의 전체 본문 저장, ``docs_edit``, ``flow_design_author``는 기존 ``warnings`` 배열에서 ``blockId``, ``code``, ``detail``로 재사용 후보를 반환합니다. ``repeatedStructure``는 부품 밖 반복 레이어, ``useComponent``는 기존 부품을 인스턴스로 재사용할 수 있는 레이어, ``duplicateComponent``는 구조가 같은 부품 원본, ``unusedComponent``는 사용되지 않는 부품 원본, ``repeatedOverride``는 부품 변형을 검토할 반복 덮어쓰기입니다. 유형마다 후보를 최대 5건 보여 주고 나머지 건수를 함께 반환합니다. 경고가 있어도 저장할 수 있습니다.
+
 조회와 부분 수정 요청 예시는 <<flow-design-edit,v4 화면 디자인 탐색과 국소 수정>>에서 확인합니다.
 include::{snippets}/flow-design-author/http-request.adoc[]
 include::{snippets}/flow-design-author/http-response.adoc[]
+include::{snippets}/flow-design-author/response-fields.adoc[]
 
 기존 문서는 `baseVersion`으로 전환합니다. 재시도할 때 같은 `opId`를 사용합니다. 변환 후에도 기존 화면·요소 댓글은 같은 저장 블록 ID를 사용합니다. `flowTargets=true`는 저장된 리비전과 비교한 대상 상태를 함께 반환합니다.
 
@@ -1365,7 +1370,7 @@ MCP `docs_create`에서 템플릿을 쓰거나 제목·경로 중 하나를 자�
 요소는 화면 뒤 또는 요소 앞·뒤에 삽입하고 이동은 같은 화면 안에서만 허용합니다. 화면 replace는 머리 필드만 바꾸고 설정 replace는 기본 틀·접두어를 바꿉니다.
 전체 본문 PUT은 목록을 그대로 검사하며 연동 삭제·이동을 하지 않습니다. 화면 경계를 서버가 지켜 요소가 다른 화면으로 잘못 옮겨지는 것을 막습니다.
 
-MCP ``docs_edit`` 응답의 ``warnings``는 ``blockId``, ``code`` 배열이며 code는 ``missingDescription``, ``missingScreen``, ``outsideFrame``입니다. 틀 밖은 가로 너비 기준이며 세로 스크롤은 경고하지 않습니다.
+기존 16종 형식의 MCP ``docs_edit`` 응답에서 ``warnings`` 항목은 ``blockId``와 ``code``를 담습니다. code는 ``missingDescription``, ``missingScreen``, ``outsideFrame``입니다. 틀 밖은 가로 너비 기준이며 세로 스크롤은 경고하지 않습니다.
 댓글은 기존 block 앵커를 쓰고 수정 제안은 desc에 적용합니다. ``comments_query.target``은 ``ok``, ``changed``, ``elementDeleted``, ``screenDeleted``입니다. 요소의 위치 잠금·묶음은 비교에서 제외합니다. 화면은 저장된 기기 틀 값과 요소 ID별 내용을 비교하며 겹침 순서는 비교하지 않습니다. 기본 REST 스레드 목록은 이 비교를 생략합니다. `flowTargets=true`로 요청하면 저장 리비전을 기준으로 비교한 대상 상태를 함께 반환합니다.
 
 ==== 흐름 JSON 값 제한

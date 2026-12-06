@@ -7,6 +7,7 @@ import { DocumentEditorSession } from '../../../../../../application/document/ed
 import type {
   DocumentGateway,
   SaveContentResult,
+  SaveWarning,
 } from '../../../../../../application/document/ports/DocumentGateway';
 import type { Block } from '../../../../../../domain/document/block';
 import type { FlowDesignBlock } from '../../../../../../domain/document/designBlock';
@@ -56,6 +57,7 @@ const models: FlowDesignBlock[] = [
 ];
 class Server {
   doc;
+  warnings: readonly SaveWarning[] = [];
   constructor(blocks = models) {
     this.doc = fixture({ type: 'flow', blocks: blocks.map((b) => stored(b)) });
   }
@@ -66,6 +68,7 @@ class Server {
       version: this.doc.version,
       revision: this.doc.revision,
       blocks: this.doc.blocks,
+      warnings: this.warnings,
     });
   }
 }
@@ -264,6 +267,23 @@ describe('v4 디자인 문서 보기·편집', () => {
     expect(screen.getByText('상태의 문구')).toBeDefined();
     fireEvent.change(screen.getByLabelText('상태'), { target: { value: '' } });
     expect(screen.getByText('원래 문구')).toBeDefined();
+  });
+
+  it('재사용 경고를 받은 저장을 완료하고 다음 저장 결과로 경고를 갱신한다', async () => {
+    const { session, server } = open('/s/test/d/doc', true);
+    const updated = (name: string) =>
+      models.map((b) => (b.design.kind === 'screen' ? { ...b, design: { ...b.design, name } } : b));
+    server.warnings = [
+      { blockId: 'scr0000001', code: 'useComponent', detail: '부품 원본 card/root를 재사용하세요.' },
+    ];
+
+    await act(async () => expect(await session.saveContent(updated('수정한 폼'))).toBe('saved'));
+    fireEvent.click(screen.getByText('저장 경고 1건'));
+    expect(screen.getByText('부품 원본 card/root를 재사용하세요.')).toBeDefined();
+
+    server.warnings = [];
+    await act(async () => expect(await session.saveContent(updated('다시 수정한 폼'))).toBe('saved'));
+    expect(screen.queryByText('저장 경고 1건')).toBeNull();
   });
 
   it('같은 상태의 요소 설명을 뒤로와 앞으로 복원하고 보기의 Esc로 상태 설명에 돌아간다', () => {

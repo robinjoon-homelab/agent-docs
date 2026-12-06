@@ -9,6 +9,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import xyz.robinjoon.agentdocs.application.port.output.ActivityReporter
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.agent
 import xyz.robinjoon.agentdocs.workspace.application.WorkspaceFixtures.agentAccess
@@ -117,6 +119,50 @@ class DocumentServiceTest {
         val draft = DocumentDraft(path, "메모", DocumentProperties.initial, listOf(config, screen), "flow")
         val written = service.create(context(ownerAccess), space.slug, draft)
         assertThat(written.designWarnings).containsExactly(FlowWarning(screen.id, "missingToken", "accent"))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["save", "edit", "restore"])
+    fun `design writes preserve existing content with a reuse warning`(operation: String) {
+        val settings = FlowDesignBlock.parse(BlockId("config"), """{"kind":"settings","id":"config","modelVersion":4,"nextScreen":2}""")
+        val screen =
+            FlowDesignBlock.parse(
+                BlockId("screen"),
+                """{"kind":"screen","id":"memo","code":"M-01","name":"Memo","frame":"note"}""",
+            )
+        val old = listOf(settings, screen)
+        val nextScreen = screen.withFields(screen.fields + ("name" to "Updated memo"))
+        val next = listOf(settings, nextScreen)
+        val header = current.header.copy(type = "flow")
+        val flow = Document.restore(documentId, header, old, current.lifecycle)
+        val historical =
+            revision(1, next, byOwnerOnWeb, now.minusSeconds(120))
+                .copy(content = RevisionContent.of(header, next, trashed = false))
+        every { documents.findByIdForUpdate(documentId) } returns flow
+        every { documents.update(any(), any(), false) } answers { firstArg() }
+        every { revisions.find(documentId, 1) } returns historical
+        every { revisions.find(documentId, 3) } returns null
+        every { designs.validate(any(), any()) } returns listOf(DesignValidationWarning("memo", "repeatedStructure", "memo/a, memo/b"))
+
+        val written =
+            when (operation) {
+                "save" -> {
+                    service.save(context(ownerAccess), documentId, 3, next)
+                }
+
+                "edit" -> {
+                    val edit = EditOperation.Replace(screen.id, BlockMarkdown.hash(screen), listOf(nextScreen))
+                    service.edit(context(agentAccess(Permission.EDIT, setOf(spaceId)), ChangeSource.MCP), documentId, listOf(edit), null)
+                }
+
+                else -> {
+                    service.restore(context(ownerAccess), documentId, 1, 3)
+                }
+            }
+
+        assertThat(written.document.version).isEqualTo(4)
+        assertThat(written.document.blocks).isEqualTo(next)
+        assertThat(written.designWarnings).containsExactly(FlowWarning(screen.id, "repeatedStructure", "memo/a, memo/b"))
     }
 
     @Test

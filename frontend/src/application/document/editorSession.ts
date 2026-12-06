@@ -7,7 +7,7 @@ import { conflictingBlocks, hasOrderConflict, mergeAfterConflict } from '../../d
 import type { Clock } from '../shared/ports/Clock';
 import { isApiError, isNotVisible } from '../shared/ports/errors';
 import { StaleDocumentError } from './ports/DocumentGateway';
-import type { CurrentDocument, DocumentGateway, MetaPatch } from './ports/DocumentGateway';
+import type { CurrentDocument, DocumentGateway, MetaPatch, SaveWarning } from './ports/DocumentGateway';
 import type { RevocationReason } from '../../domain/document/documentEvents';
 import { canEdit, type Permission } from '../../domain/space/permission';
 
@@ -70,6 +70,7 @@ export type EditorSessionState = {
   readonly conflicts: readonly SaveConflict[];
   readonly orderConflict: readonly Block[] | null;
   readonly errorMessage: string | null;
+  readonly saveWarnings: readonly SaveWarning[];
   readonly lastSavedAt: Date | null;
   readonly revisionNameSuggestion: number | null;
 };
@@ -170,6 +171,7 @@ export class DocumentEditorSession {
       conflicts: [],
       orderConflict: null,
       errorMessage: null,
+      saveWarnings: [],
       lastSavedAt: null,
       revisionNameSuggestion: null,
     };
@@ -603,6 +605,7 @@ export class DocumentEditorSession {
         status: this.hasUnsentEdits() || this.metaBases.size > 0 ? 'pending' : 'saved',
         errorMessage: null,
         lastSavedAt: this.clock.now(),
+        saveWarnings: result.warnings ?? [],
         revisionNameSuggestion:
           this.confirmedName(result.version, result.revision) ?? this.state.revisionNameSuggestion,
       });
