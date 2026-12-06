@@ -120,6 +120,8 @@ export type DocumentEditorProps = {
   readonly onRequestComment: (anchor: Anchor) => void;
   readonly onReanchor: (anchor: Anchor) => void;
   readonly onInput?: () => void;
+  /** Emits the native editor buffer for a template, which is saved by its own explicit action. */
+  readonly onDraftChange?: (blocks: readonly Block[]) => void;
   /** Real drawing input per dialog, kept apart from body input so only the save holding the drawing adopts it. */
   readonly drawingInput?: DrawingInputRecorder;
   readonly onContentChange: () => void;
@@ -263,6 +265,9 @@ function buildExtensions(
         editor.chain().focus().deleteRange(range).insertContent(`@${login} `).run();
       },
     }));
+  const blockItems = slashItems(randomBlockId, bridge.pickImage, (anchorBlockId) =>
+    bridge.openDrawing({ anchorBlockId }),
+  );
   return [
     TableRoles,
     ContentDecorations.configure({ github: () => bridge.github }),
@@ -316,9 +321,7 @@ function buildExtensions(
           const $from = state.doc.resolve(range.from);
           return $from.depth === 1 && $from.parent.type.name === 'paragraph';
         },
-        items: slashItems(randomBlockId, bridge.pickImage, (anchorBlockId) =>
-          bridge.openDrawing({ anchorBlockId }),
-        ),
+        items: blockItems,
       },
       store,
     ),
@@ -352,6 +355,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
   const previews = useRef(new Map<string, string>());
   const scenes = useRef(new Map<string, string>());
   const theme = useTheme();
+  const isDraft = props.onDraftChange !== undefined;
 
   useEffect(() => {
     latest.current = props;
@@ -359,10 +363,14 @@ export function DocumentEditor(props: DocumentEditorProps) {
     bridge.setReplaceHtml(async (blockId, previousAsset, file) => {
       const editor = editorRef.current;
       if (editor === null || !editor.isEditable) throw new Error('편집할 수 없습니다.');
-      if ((await session.saveContent(savableBlocks(editor, session))) !== 'saved')
-        throw new Error('먼저 현재 입력을 저장해 주세요.');
-      await session.finalize();
-      if (session.getState().errorMessage !== null) throw new Error('기존 입력 기록을 확정하지 못했습니다.');
+      const draft = latest.current.onDraftChange !== undefined;
+      if (!draft) {
+        if ((await session.saveContent(savableBlocks(editor, session))) !== 'saved')
+          throw new Error('먼저 현재 입력을 저장해 주세요.');
+        await session.finalize();
+        if (session.getState().errorMessage !== null)
+          throw new Error('기존 입력 기록을 확정하지 못했습니다.');
+      }
       const uploaded = await services.assets.upload(document.space.slug, {
         name: file.name,
         type: file.type || 'text/html',
@@ -382,6 +390,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
           caption: 'mockup',
         }),
       );
+      if (draft) return;
       if ((await session.saveContent(savableBlocks(editor, session))) !== 'saved')
         throw new Error('시안 변경을 저장하지 못했습니다.');
       await session.finalize();
@@ -426,6 +435,9 @@ export function DocumentEditor(props: DocumentEditorProps) {
     if (target.kind === 'new') return Promise.resolve(null);
     const local = scenes.current.get(target.pair.sceneAssetId);
     if (local !== undefined) return Promise.resolve(local);
+    if (isDraft && services.assets.templateSceneSource) {
+      return services.assets.templateSceneSource(target.pair.sceneAssetId);
+    }
     if (!savedAssetReferences(session).contains(target.pair.sceneAssetId))
       return Promise.reject(new Error('문서 저장 후 이 그림을 편집할 수 있습니다.'));
     return services.assets.sceneSource(target.pair.sceneAssetId);
@@ -481,8 +493,10 @@ export function DocumentEditor(props: DocumentEditorProps) {
     if (editor === null) return Promise.resolve({ kind: 'kept', message: CANNOT_EDIT });
     return saveDrawingPair(request, {
       canWrite: () => editor.isEditable && session.isWritable(),
-      saveBody: (options) => session.saveContent(savableBlocks(editor, session), options),
+      saveBody: (options) =>
+        isDraft ? Promise.resolve('saved') : session.saveContent(savableBlocks(editor, session), options),
       finalize: async () => {
+        if (isDraft) return true;
         await session.finalize();
         return session.getState().errorMessage === null;
       },
@@ -637,6 +651,9 @@ export function DocumentEditor(props: DocumentEditorProps) {
   };
 
   const [extensions] = useState(() => buildExtensions(services, store, bridge, session));
+  const [draftInsertionItems] = useState(() =>
+    slashItems(randomBlockId, bridge.pickImage, (anchorBlockId) => bridge.openDrawing({ anchorBlockId }))(''),
+  );
   const [initialContent] = useState(() => blocksToDoc(document.blocks, randomBlockId));
 
   const editor = useEditor(
@@ -652,7 +669,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
             (assetId) => new URL(services.assets.contentUrl(assetId), window.location.href).href,
           ),
         handleKeyDown: (_view, event) => {
-          if (hasMod(event) && event.altKey && event.code === 'KeyM') {
+          if (!latest.current.onDraftChange && hasMod(event) && event.altKey && event.code === 'KeyM') {
             requestComment(latest.current.reanchoring);
             return true;
           }
@@ -730,6 +747,11 @@ export function DocumentEditor(props: DocumentEditorProps) {
         },
       },
       onUpdate: ({ editor, transaction }) => {
+        const draftChanged = latest.current.onDraftChange;
+        if (draftChanged) {
+          if (transaction.docChanged) draftChanged(savableBlocks(editor, session));
+          return;
+        }
         if (transaction.getMeta(DRAWING_APPLY_META) !== true) latest.current.onInput?.();
         session.markEdited(savableBlocks(editor, session));
         autosave.call();
@@ -805,6 +827,10 @@ export function DocumentEditor(props: DocumentEditorProps) {
     return {
       flushSave: () => {
         autosave.cancel();
+        if (latest.current.onDraftChange) {
+          latest.current.onDraftChange(savableBlocks(editor, session));
+          return Promise.resolve('saved');
+        }
         return session.saveContent(savableBlocks(editor, session));
       },
       setBlocks: (blocks) => applyBlocks(editor, savableBlocks(editor, session), blocks, randomBlockId),
@@ -858,6 +884,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
         container={containerRef}
         editable={editable}
         reanchoring={reanchoring}
+        documentActions={!isDraft}
         onComment={() => requestComment(false)}
         onReanchor={() => requestComment(true)}
       />
@@ -865,6 +892,8 @@ export function DocumentEditor(props: DocumentEditorProps) {
         editor={editor}
         container={containerRef}
         editable={editable}
+        documentActions={!isDraft}
+        insertionItems={isDraft ? draftInsertionItems : undefined}
         onBlockComment={(anchor) => latest.current.onRequestComment(anchor)}
         onCellComment={(anchor) =>
           latest.current.reanchoring

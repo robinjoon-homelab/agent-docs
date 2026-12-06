@@ -405,6 +405,21 @@ function SpaceNavigation({
           />
         </div>
       )}
+      <div className="nav-section">라이브러리</div>
+      <NavLink
+        className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
+        to={`/s/${spaceSlug}/templates`}
+      >
+        <Icon name="doc" />
+        템플릿
+      </NavLink>
+      <NavLink
+        className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
+        to={`/s/${spaceSlug}/lifecycles`}
+      >
+        <Icon name="settings" />
+        라이프사이클
+      </NavLink>
       {trashCandidate === undefined ? null : (
         <TrashDocumentDialog
           descendants={descendantCount(listed, trashCandidate.path)}

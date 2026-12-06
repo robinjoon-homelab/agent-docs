@@ -57,7 +57,7 @@ class FlowToolsTest {
         }
         val json = JsonMapper.builder().build()
         val result =
-            DocsCreateTool(documents, recorder).call(
+            DocsCreateTool(documents, recorder, mockk()).call(
                 Arguments(
                     json.readTree(
                         """{"space":"agent-docs","path":"flow","title":"Flow","type":"flow","idPrefix":""}""",
@@ -72,7 +72,7 @@ class FlowToolsTest {
 
     @Test
     fun `ordinary create still requires markdown`() {
-        val tool = DocsCreateTool(mockk(), mockk(relaxed = true))
+        val tool = DocsCreateTool(mockk(), mockk(relaxed = true), mockk())
         val json = JsonMapper.builder().build()
         assertThatThrownBy {
             tool.call(

@@ -1,0 +1,117 @@
+.template-page-heading p {
+  margin: 4px 0 0;
+}
+
+.template-list-section + .template-list-section {
+  margin-top: 24px;
+}
+
+.template-list-section h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.template-list {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.template-list-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  padding: 12px 14px;
+}
+
+.template-list-row + .template-list-row {
+  border-top: 1px solid var(--border);
+}
+
+.template-list-actions,
+.template-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.template-editor-caption {
+  margin: 10px 0 24px;
+  font-size: 13px;
+}
+
+.template-editor .block-menu[aria-label='블록 추가'] {
+  max-height: min(360px, 45dvh);
+  overflow-y: auto;
+}
+
+.template-preview-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.template-preview-body .bv-table-wrap {
+  margin: 0;
+}
+
+.template-preview-body .bv-table :is(th, td) {
+  height: 38px;
+  padding: 8px 10px;
+  vertical-align: middle;
+}
+
+.template-preview-body .bv-heading {
+  margin: 0 0 6px;
+}
+
+.template-preview-body .bv-blocks > :not(.bv-heading) + .bv-heading {
+  margin-top: 26px;
+}
+
+.template-preview-body .bv-paragraph {
+  margin: 0 0 10px;
+}
+
+.dialog:has(.template-full-preview) {
+  width: min(820px, calc(100vw - 32px));
+  padding: 0;
+  border: 0;
+  max-height: min(732px, calc(100dvh - 48px));
+}
+
+.dialog[open]:has(.template-full-preview) {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog:has(.template-full-preview) .dialog-header {
+  padding: 16px 20px 10px;
+  flex: none;
+}
+
+.dialog:has(.template-full-preview) .dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px clamp(16px, 3vw, 30px) 28px;
+}
+
+.dialog:has(.template-full-preview) .dialog-footer {
+  flex: none;
+  flex-wrap: wrap;
+  padding: 14px 20px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.template-full-preview h3 {
+  margin: 0 0 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 25px;
+}
+
+.template-preview-note {
+  margin-right: auto;
+  font-size: 13px;
+}

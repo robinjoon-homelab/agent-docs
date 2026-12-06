@@ -24,6 +24,12 @@ const DocumentPage = lazy(() =>
 const HistoryPage = lazy(() =>
   import('../pages/history/HistoryPage').then((module) => ({ default: module.HistoryPage })),
 );
+const TemplatePage = lazy(() =>
+  import('../pages/templates/TemplatePage').then((module) => ({ default: module.TemplatePage })),
+);
+const LifecyclePage = lazy(() =>
+  import('../pages/lifecycle/LifecyclePage').then((module) => ({ default: module.LifecyclePage })),
+);
 
 export function App() {
   return (
@@ -73,6 +79,8 @@ export function App() {
                   />
                   <Route path="/d/:docId" element={<DocumentRedirect />} />
                   <Route path="/s/:space" element={<SpaceHomePage />} />
+                  <Route path="/s/:space/templates" element={<TemplatePage />} />
+                  <Route path="/s/:space/lifecycles" element={<LifecyclePage />} />
                   <Route path="/s/:space/trash" element={<SpaceTrashPage />} />
                   <Route
                     path="/s/:space/settings"

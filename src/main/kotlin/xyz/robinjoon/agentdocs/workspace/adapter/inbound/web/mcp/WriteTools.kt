@@ -1,5 +1,6 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.mcp
 
+import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.DocumentCreationJson
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.EditJson
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.EditStatisticsRecorder
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.McpToolResult
@@ -12,6 +13,7 @@ import xyz.robinjoon.agentdocs.workspace.application.model.DocumentWrite
 import xyz.robinjoon.agentdocs.workspace.application.model.HeaderChange
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.application.model.WriteContext
+import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentCreationUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentUseCase
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
@@ -24,6 +26,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadId
 class DocsCreateTool(
     private val documents: DocumentUseCase,
     private val recorder: EditStatisticsRecorder,
+    private val creation: DocumentCreationUseCase,
 ) : McpTool {
     override val definition =
         ToolDefinition(
@@ -32,7 +35,10 @@ class DocsCreateTool(
             description =
                 "Use type flow with frame (default phone), idPrefix (default M), and optional markdown for a screen flow. " +
                     FlowToolHelp.SYNTAX +
-                    "Creates a document from markdown. Images must already be uploaded with " +
+                    "Use templates_read to preview a saved template. For a lifecycle, use lifecycles_read list with attachable=true. " +
+                    "Pass template and/or lifecycle with the versions you read. With no path, a regular document takes a " +
+                    "free path below parentPath or at the top level. With no title it uses the template's name or an untitled label. " +
+                    "A template supplies the entire body. An empty regular document has no blocks. Images must already be uploaded with " +
                     "docs_upload and referenced as ![alt](asset:ID). " +
                     "The leading segments of the path are parent documents; missing ones are " +
                     "created empty and listed in alsoChanged. " +
@@ -41,11 +47,23 @@ class DocsCreateTool(
                 mapOf(
                     "space" to Schemas.string("Space slug"),
                     "path" to Schemas.string("Path inside the space such as payments/retry-design"),
-                    "title" to Schemas.string("Title"),
+                    "parentPath" to Schemas.string("Parent document path for a generated path"),
+                    "title" to Schemas.string("Title, optional when creating a regular document"),
                     "type" to Schemas.choice("Document type", listOf("doc", "flow")),
                     "frame" to Schemas.string("Default flow frame (phone by default)"),
                     "idPrefix" to Schemas.string("Flow screen prefix (M by default)"),
-                    "markdown" to Schemas.string("Body without front matter. Required for doc; optional for flow"),
+                    "markdown" to Schemas.string("Body without front matter. Omit when using a template."),
+                    "blocks" to Schemas.objects("Native document blocks, an alternative to markdown when using configured creation"),
+                    "template" to
+                        Schemas.obj(
+                            "Template selected by id and version from templates_read",
+                            mapOf("id" to Schemas.string("Template UUID"), "version" to Schemas.integer("Read version")),
+                        ),
+                    "lifecycle" to
+                        Schemas.obj(
+                            "Definition selected by definitionId and version from lifecycles_read",
+                            mapOf("definitionId" to Schemas.string("Definition UUID"), "version" to Schemas.integer("Read version")),
+                        ),
                     "status" to Schemas.choice("Initial status", listOf("draft", "in_review", "confirmed", "archived")),
                     "tags" to Schemas.strings("Tags"),
                     "assignee" to Schemas.string("GitHub login of the assignee"),
@@ -56,7 +74,7 @@ class DocsCreateTool(
                         ),
                     "opId" to Schemas.operationId,
                 ),
-            required = listOf("space", "path", "title"),
+            required = listOf("space"),
             readOnly = false,
         )
 
@@ -64,14 +82,20 @@ class DocsCreateTool(
         arguments: Arguments,
         context: WriteContext,
     ): McpToolResult {
-        val draft = draft(arguments)
+        val writeContext = RevisionMetadataJson.context(context, arguments.node)
+        val space = SpaceSlug(arguments.string("space"))
         val written =
-            documents.create(
-                RevisionMetadataJson
-                    .context(context, arguments.node),
-                SpaceSlug(arguments.string("space")),
-                draft,
-            )
+            if (DocumentCreationJson.usesChoices(arguments.node) || arguments.node.hasNonNull("blocks")) {
+                val blocks =
+                    if (DocumentCreationJson.type(arguments.node) == "flow") {
+                        flowBlocks(arguments)
+                    } else {
+                        DocumentCreationJson.ordinaryBlocks(arguments.node)
+                    }
+                creation.create(writeContext, space, DocumentCreationJson.draft(arguments.node, blocks))
+            } else {
+                documents.create(writeContext, space, draft(arguments))
+            }
         recorder.agent(context.access, written.document.id)
         return WriteResults.of(written, all = true)
     }
@@ -84,20 +108,19 @@ class DocsCreateTool(
                 arguments.optionalString("assignee")?.removePrefix("@")?.ifBlank { null },
             )
         val type = arguments.optionalString("type") ?: "doc"
-        val markdown = if (type == "flow") arguments.optionalString("markdown") ?: "" else arguments.string("markdown")
-        val parsed = MarkdownReader.readBlocks(markdown, type)
         val blocks =
-            if (type == "flow") {
-                xyz.robinjoon.agentdocs.workspace.application.model.FlowDraftContent.markdown(
-                    parsed,
-                    arguments.optionalString("frame") ?: "phone",
-                    xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.Wire
-                        .optional(arguments.node, "idPrefix") ?: "M",
-                )
-            } else {
-                parsed.map { it.block }
-            }
+            if (type == "flow") flowBlocks(arguments) else MarkdownReader.readBlocks(arguments.string("markdown")).map { it.block }
         return DocumentDraft(DocumentPath(arguments.string("path")), arguments.string("title"), properties, blocks, type)
+    }
+
+    private fun flowBlocks(arguments: Arguments): List<xyz.robinjoon.agentdocs.workspace.domain.document.Block> {
+        val markdown = arguments.optionalString("markdown") ?: ""
+        return xyz.robinjoon.agentdocs.workspace.application.model.FlowDraftContent.markdown(
+            MarkdownReader.readBlocks(markdown, "flow"),
+            arguments.optionalString("frame") ?: "phone",
+            xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.Wire
+                .optional(arguments.node, "idPrefix") ?: "M",
+        )
     }
 }
 

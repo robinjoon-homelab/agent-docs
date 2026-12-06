@@ -105,6 +105,15 @@ export class HttpClient {
     return this.request('GET', path, null);
   }
 
+  async getText(path: string, mediaType: string): Promise<string> {
+    const response = await this.response('GET', path, null);
+    if (!response.ok) throw await problemFrom(response);
+    if (response.headers.get('content-type')?.split(';', 1)[0] !== mediaType) {
+      throw new ApiError('invalid', 400, '첨부 파일 형식이 일치하지 않습니다.');
+    }
+    return response.text();
+  }
+
   async getPage(path: string): Promise<{ body: unknown; nextCursor: string | null }> {
     const response = await this.response('GET', path, null);
     return { body: await this.json(response), nextCursor: response.headers.get('X-Next-Cursor') };

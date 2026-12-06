@@ -13,10 +13,12 @@ import java.util.UUID
 // tests share no rows and need no cleanup.
 class MigratedH2Database(
     target: String = LATEST,
+    postgresqlMode: Boolean = true,
 ) : AutoCloseable {
     private val dataSource =
         HikariDataSource().apply {
-            jdbcUrl = "jdbc:h2:mem:adapter-${UUID.randomUUID()};MODE=PostgreSQL;DB_CLOSE_DELAY=-1"
+            val mode = if (postgresqlMode) ";MODE=PostgreSQL" else ""
+            jdbcUrl = "jdbc:h2:mem:adapter-${UUID.randomUUID()}$mode;DB_CLOSE_DELAY=-1"
             username = "sa"
             password = ""
             maximumPoolSize = 2

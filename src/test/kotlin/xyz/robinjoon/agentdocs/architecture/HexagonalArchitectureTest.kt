@@ -72,6 +72,8 @@ class HexagonalArchitectureTest {
                         "asset.Asset",
                         "upload.UploadGrant",
                         "editsession.EditSession",
+                        "template.DocumentTemplate",
+                        "lifecycle.LifecycleDefinition",
                     ),
                 "webhook" to setOf("endpoint.WebhookEndpoint", "delivery.WebhookDelivery"),
                 "access" to

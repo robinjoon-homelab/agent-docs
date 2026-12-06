@@ -24,6 +24,9 @@ import { createEditorSession } from '../application/document/editorSession';
 import type { DocumentEventsGateway } from '../application/document/ports/DocumentEventsGateway';
 import type { DocumentGateway } from '../application/document/ports/DocumentGateway';
 import type { InboxUseCases } from '../application/inbox/inboxUseCases';
+import type { LifecycleUseCases } from '../application/lifecycle/lifecycleUseCases';
+import { createLifecycleUseCases } from '../application/lifecycle/lifecycleUseCases';
+import type { LifecycleGateway } from '../application/lifecycle/ports/LifecycleGateway';
 import { createInboxUseCases } from '../application/inbox/inboxUseCases';
 import type { InboxGateway } from '../application/inbox/ports/InboxGateway';
 import type { NavigationUseCases } from '../application/navigation/navigationUseCases';
@@ -43,6 +46,9 @@ import type { SpaceGateway } from '../application/space/ports/SpaceGateway';
 import type { SpaceUseCases } from '../application/space/spaceUseCases';
 import { createSpaceUseCases } from '../application/space/spaceUseCases';
 import type { StatisticsGateway } from '../application/statistics/ports/StatisticsGateway';
+import type { TemplateGateway } from '../application/template/ports/TemplateGateway';
+import type { TemplateUseCases } from '../application/template/templateUseCases';
+import { createTemplateUseCases } from '../application/template/templateUseCases';
 import type { StatisticsUseCases } from '../application/statistics/statisticsUseCases';
 import { createStatisticsUseCases } from '../application/statistics/statisticsUseCases';
 import type { ThreadGateway } from '../application/thread/ports/ThreadGateway';
@@ -59,6 +65,8 @@ export type Services = {
   readonly session: SessionUseCases;
   readonly spaces: SpaceUseCases;
   readonly documents: DocumentUseCases;
+  readonly templates: TemplateUseCases;
+  readonly lifecycle?: LifecycleUseCases;
   /** Signals that an open document changed elsewhere; the page reloads through its own use cases. */
   readonly documentEvents: DocumentEventsUseCases;
   readonly threads: ThreadUseCases;
@@ -86,6 +94,8 @@ export type Gateways = {
   readonly session: SessionGateway;
   readonly spaces: SpaceGateway;
   readonly documents: DocumentGateway;
+  readonly templates: TemplateGateway;
+  readonly lifecycle?: LifecycleGateway;
   readonly documentEvents: DocumentEventsGateway;
   readonly threads: ThreadGateway;
   readonly assets: AssetGateway;
@@ -108,6 +118,8 @@ export function assembleServices(gateways: Gateways, clock: Clock, fake: boolean
     session: createSessionUseCases(gateways.session),
     spaces: createSpaceUseCases(gateways.spaces),
     documents: createDocumentUseCases(gateways.documents),
+    templates: createTemplateUseCases(gateways.templates),
+    lifecycle: gateways.lifecycle && createLifecycleUseCases(gateways.lifecycle),
     documentEvents: createDocumentEventsUseCases(gateways.documentEvents),
     threads: createThreadUseCases(gateways.threads),
     assets: createAssetUseCases(gateways.assets),

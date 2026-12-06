@@ -18,6 +18,7 @@ export interface AssetUseCases {
   htmlSource(assetId: string, documentId?: string): Promise<string>;
   /** A drawing's scene; without its document there is no route, so a global asset address is never tried. */
   sceneSource(assetId: string, documentId?: string): Promise<string>;
+  templateSceneSource?(assetId: string): Promise<string>;
 }
 
 export function createAssetUseCases(gateway: AssetGateway): AssetUseCases {
@@ -35,5 +36,6 @@ export function createAssetUseCases(gateway: AssetGateway): AssetUseCases {
       documentId === undefined || gateway.sceneSource === undefined
         ? Promise.reject(new Error('손그림은 문서 안에서만 열 수 있습니다.'))
         : gateway.sceneSource(assetId, documentId),
+    templateSceneSource: gateway.templateSceneSource?.bind(gateway),
   };
 }

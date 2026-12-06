@@ -56,12 +56,16 @@ import { usePageTitle } from '../../hooks/usePageTitle';
 import { CommentRail } from './CommentRail';
 import { ConflictPanel } from './ConflictPanel';
 import { DocumentHeader } from './DocumentHeader';
+import { DocumentLifecycleControl } from '../lifecycle/DocumentLifecycleControl';
+import { lifecycleBoardReturn } from '../lifecycle/lifecycleLocation';
 import { useThreadState } from './useThreadState';
 import './document.css';
 
 export function DocumentPage() {
   const { space: slug = '', docId = '' } = useParams();
   const location = useLocation();
+  const routeState: unknown = location.state;
+  const returnToBoard = lifecycleBoardReturn(routeState, docId);
   const services = useServices();
   const loaded = useLoad(`document:${docId}`, async () => {
     const [document, threads] = await Promise.all([
@@ -73,7 +77,17 @@ export function DocumentPage() {
 
   if (loaded.state === 'loading') return <Loading />;
   if (loaded.state === 'error') {
-    if (isNotVisible(loaded.error)) return <NotFound />;
+    if (isNotVisible(loaded.error))
+      return returnToBoard ? (
+        <div className="center-screen">
+          <h1>접근할 수 없는 문서</h1>
+          <Link className="btn" to={returnToBoard}>
+            보드로 돌아가기
+          </Link>
+        </div>
+      ) : (
+        <NotFound />
+      );
     return (
       <div className="page">
         <ErrorBox error={loaded.error} onRetry={loaded.reload} />
@@ -85,6 +99,7 @@ export function DocumentPage() {
     return (
       <Navigate
         to={`${documentHref(document.space.slug, document.id)}${location.search}${location.hash}`}
+        state={routeState}
         replace
       />
     );
@@ -156,6 +171,7 @@ function DocumentWorkspace({
   const services = useServices();
   const navigate = useNavigate();
   const location = useLocation();
+  const returnToBoard = lifecycleBoardReturn(location.state, document.id);
   const { me } = useSession();
   const shell = useShell();
   const openDocument = useOpenDocument();
@@ -190,6 +206,7 @@ function DocumentWorkspace({
   const [transferring, setTransferring] = useState(false);
   const [upgradeRequest, setUpgradeRequest] = useState<string | null>(null);
   const [upgrading, setUpgrading] = useState(false);
+  const [lifecycleRefresh, setLifecycleRefresh] = useState(0);
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const visibleBlocks = useSyncExternalStore(session.subscribe, () => session.currentBlocks());
   const design = document.type === 'flow' && isDesignFlow(visibleBlocks);
@@ -215,7 +232,10 @@ function DocumentWorkspace({
   } = useThreadState(document.id, initialThreads, services.threads, () => access.refresh());
   const stopEvents = useDocumentEvents(document.id, services.documentEvents, {
     revoked: access.revoked !== null,
-    refreshDocument: access.refresh,
+    refreshDocument: async () => {
+      await access.refresh();
+      if (services.lifecycle) setLifecycleRefresh((version) => version + 1);
+    },
     onPermission: access.receivePermission,
     onRevoked: access.revoke,
     reloadThreads,
@@ -695,6 +715,37 @@ function DocumentWorkspace({
               <DocumentHeader
                 flowModeSlot={document.type === 'flow' ? <div ref={setFlowModeTarget} /> : undefined}
                 flowStatsSlot={document.type === 'flow' ? <span ref={setFlowStatsTarget} /> : undefined}
+                lifecycleSlot={
+                  <>
+                    {returnToBoard && (
+                      <Link className="btn btn-small" to={returnToBoard}>
+                        보드로 돌아가기
+                      </Link>
+                    )}
+                    {access.revoked === null && services.lifecycle && (
+                      <DocumentLifecycleControl
+                        key={spaceSlug}
+                        documentId={document.id}
+                        spaceSlug={spaceSlug}
+                        title={state.meta.title}
+                        editable={editable}
+                        refreshVersion={lifecycleRefresh}
+                        prepareAttach={async () => {
+                          if (editorRef.current?.hasDrawingDraft() === true) {
+                            toast('손그림을 먼저 저장하거나 취소하세요.');
+                            return null;
+                          }
+                          const saved = await saveFirst();
+                          return saved && canEdit(currentAccess().permission) && session.isWritable()
+                            ? session.getState().version
+                            : null;
+                        }}
+                        refreshDocument={access.refresh}
+                        onError={access.error}
+                      />
+                    )}
+                  </>
+                }
                 document={document}
                 crumbs={breadcrumbOf(spaceDocuments, state.meta.path)}
                 state={state}

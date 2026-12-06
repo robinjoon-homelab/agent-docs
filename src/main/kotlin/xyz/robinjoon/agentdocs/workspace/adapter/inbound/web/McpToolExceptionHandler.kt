@@ -3,21 +3,27 @@ package xyz.robinjoon.agentdocs.workspace.adapter.inbound.web
 import xyz.robinjoon.agentdocs.workspace.adapter.inbound.web.McpToolResult
 import xyz.robinjoon.agentdocs.workspace.application.model.AssetContentMissingException
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
+import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleConflictException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.AssetNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.CommentNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.InboxItemNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.LegacyOperationException
+import xyz.robinjoon.agentdocs.workspace.application.port.input.LifecycleNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.PermissionDeniedException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.ResultRemovedException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.RevisionNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SpaceNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SpaceNotResolvedException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.StaleRevisionException
+import xyz.robinjoon.agentdocs.workspace.application.port.input.TemplateNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.ThreadNotFoundException
 import xyz.robinjoon.agentdocs.workspace.domain.document.PathTakenException
 import xyz.robinjoon.agentdocs.workspace.domain.document.edit.EditConflictException
+import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.InvalidLifecycleException
 import xyz.robinjoon.agentdocs.workspace.domain.space.SlugTakenException
+import xyz.robinjoon.agentdocs.workspace.domain.template.InvalidTemplateException
+import xyz.robinjoon.agentdocs.workspace.domain.template.StaleTemplateVersionException
 import xyz.robinjoon.agentdocs.workspace.domain.thread.ThreadActionException
 
 // The final error boundary of an MCP tool call. A business failure becomes a tool result with isError, the code the
@@ -41,14 +47,25 @@ object McpToolExceptionHandler {
             is EditConflictException -> conflict(exception)
             is SpaceNotResolvedException -> unresolved(exception)
             is StaleRevisionException -> stale(exception)
+            is LifecycleConflictException -> McpToolResult.error("conflict", message, ProblemFixes.REFRESH_LIFECYCLE)
+            is StaleTemplateVersionException -> staleTemplate(exception)
             is LegacyOperationException -> legacy(exception)
             is ResultRemovedException -> removed(exception)
             is SlugTakenException, is PathTakenException -> McpToolResult.error("taken", message, ProblemFixes.TAKEN)
             is InvalidRequestException -> McpToolResult.error("invalid", message, exception.fix ?: ProblemFixes.INVALID)
+            is InvalidLifecycleException, is InvalidTemplateException -> McpToolResult.error("invalid", message, ProblemFixes.INVALID)
             is IllegalArgumentException -> McpToolResult.error("invalid", message, ProblemFixes.INVALID)
             else -> null
         }
     }
+
+    private fun staleTemplate(exception: StaleTemplateVersionException): McpToolResult =
+        McpToolResult.error(
+            "conflict",
+            exception.message.orEmpty(),
+            ProblemFixes.REFRESH_TEMPLATE,
+            mapOf("currentVersion" to exception.currentVersion),
+        )
 
     private fun removed(exception: ResultRemovedException): McpToolResult =
         McpToolResult.error(
@@ -120,6 +137,8 @@ object McpToolExceptionHandler {
             RevisionNotFoundException::class,
             InboxItemNotFoundException::class,
             AssetContentMissingException::class,
+            LifecycleNotFoundException::class,
+            TemplateNotFoundException::class,
         )
 
     private const val CONFLICT_FIX =

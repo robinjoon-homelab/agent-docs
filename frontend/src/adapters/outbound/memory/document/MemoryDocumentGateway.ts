@@ -98,9 +98,21 @@ function unified(from: number, to: number, changes: readonly BlockDiff[]): strin
   return `${lines.join('\n')}\n`;
 }
 
+function availablePath(title: string, parentPath: string | undefined, paths: ReadonlySet<string>): string {
+  const segment = title.replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '') || 'document';
+  const prefix = parentPath === undefined ? '' : `${parentPath}/`;
+  for (let number = 1; ; number += 1) {
+    const suffix = number === 1 ? '' : `-${number}`;
+    const path = `${prefix}${segment.slice(0, Math.min(80, 300 - prefix.length) - suffix.length)}${suffix}`;
+    if (!isValidPath(path)) throw new ApiError('invalid', 400, '문서를 만들 경로를 확인하세요.');
+    if (!paths.has(path)) return path;
+  }
+}
+
 export class MemoryDocumentGateway implements DocumentGateway {
   private readonly store: MemoryStore;
   private readonly pending = new Set<string>();
+  private readonly creates = new Map<string, AgentDocument>();
 
   constructor(store: MemoryStore) {
     this.store = store;
@@ -131,7 +143,18 @@ export class MemoryDocumentGateway implements DocumentGateway {
     return respond(() => {
       const space = this.store.space(spaceSlug);
       this.store.requireEdit(space.id);
-      if (this.documentsOf(space.id).some((doc) => doc.path === input.path && doc.trashedAt === null)) {
+      const opKey =
+        input.opId === undefined ? undefined : `${space.id}:${this.store.actor.login}:${input.opId}`;
+      const replay = opKey === undefined ? undefined : this.creates.get(opKey);
+      if (replay !== undefined) return replay;
+      const paths = new Set(
+        this.documentsOf(space.id)
+          .filter((doc) => doc.trashedAt === null)
+          .map((doc) => doc.path),
+      );
+      const title = input.title ?? '제목 없는 문서';
+      const path = input.path ?? availablePath(title, input.parentPath, paths);
+      if (paths.has(path)) {
         throw new ApiError('conflict', 409, '같은 경로의 문서가 이미 있습니다.');
       }
       const initial =
@@ -148,8 +171,8 @@ export class MemoryDocumentGateway implements DocumentGateway {
         id: this.store.nextId('doc'),
         permission: this.store.permissionIn(space.id) ?? 'read',
         space: { id: space.id, slug: space.slug, name: space.name },
-        path: input.path,
-        title: input.title,
+        path,
+        title,
         status: input.status ?? 'draft',
         tags: input.tags ?? [],
         assignee: input.assignee ?? null,
@@ -162,6 +185,7 @@ export class MemoryDocumentGateway implements DocumentGateway {
         blockChanges: [],
       };
       this.store.documents.set(document.id, document);
+      if (opKey !== undefined) this.creates.set(opKey, document);
       this.pushRevision(document, '문서 생성', []);
       this.store.touchSpace(space.id);
       this.store.record({

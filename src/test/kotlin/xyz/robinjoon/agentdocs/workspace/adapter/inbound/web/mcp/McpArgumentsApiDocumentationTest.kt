@@ -83,7 +83,7 @@ class McpArgumentsApiDocumentationTest : RestDocsWebTest() {
             CommentsWriteTool(threads, mockk()),
             DocsReadTool(queries, mockk()),
             DocsListTool(queries),
-            DocsCreateTool(documents, mockk(relaxed = true)),
+            DocsCreateTool(documents, mockk(relaxed = true), mockk()),
             DocsEditTool(documents, mockk(relaxed = true), queries),
             DocsMoveTool(documents, mockk(relaxed = true)),
             DocsHistoryTool(queries, documents, mockk(relaxed = true)),

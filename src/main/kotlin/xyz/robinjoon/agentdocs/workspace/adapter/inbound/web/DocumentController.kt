@@ -21,6 +21,7 @@ import xyz.robinjoon.agentdocs.workspace.application.model.DocumentWrite
 import xyz.robinjoon.agentdocs.workspace.application.model.FlowQuery
 import xyz.robinjoon.agentdocs.workspace.application.model.InvalidRequestException
 import xyz.robinjoon.agentdocs.workspace.application.model.MarkdownRequest
+import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentCreationUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentQueryUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.DocumentUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.SpaceUseCase
@@ -29,8 +30,6 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.Block
 import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentPath
-import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentProperties
-import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentStatus
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.MarkdownReader
 import xyz.robinjoon.agentdocs.workspace.domain.space.Space
 import xyz.robinjoon.agentdocs.workspace.domain.space.SpaceSlug
@@ -47,6 +46,7 @@ class DocumentController(
     private val queries: DocumentQueryUseCase,
     private val spaces: SpaceUseCase,
     private val recorder: EditStatisticsRecorder,
+    private val creation: DocumentCreationUseCase,
 ) {
     @GetMapping("/api/spaces/{slug}/documents")
     fun list(
@@ -89,34 +89,40 @@ class DocumentController(
         principal: Principal?,
     ): ResponseEntity<Map<String, Any?>> {
         Wire.requireObject(body)
-        val properties =
-            DocumentProperties.of(
-                Wire.strings(body.get("tags")),
-                Wire.optional(body, "status")?.let(Wire::status) ?: DocumentStatus.DRAFT,
-                Wire.optional(body, "assignee"),
+        val context =
+            RevisionMetadataJson.context(
+                CallerAccess.write(principal, Wire.optional(body, "opId"), Wire.optional(body, "summary")),
+                body,
             )
-        val draft =
-            DocumentDraft(
-                DocumentPath(Wire.required(body, "path")),
-                Wire.required(body, "title"),
-                properties,
-                creationBlocks(body),
-                Wire.optional(body, "type") ?: "doc",
-            )
+        val space = SpaceSlug(slug)
         val written =
-            documents.create(
-                RevisionMetadataJson.context(
-                    CallerAccess.write(principal, Wire.optional(body, "opId"), Wire.optional(body, "summary")),
-                    body,
-                ),
-                SpaceSlug(slug),
-                draft,
-            )
+            if (DocumentCreationJson.usesChoices(body)) {
+                val blocks =
+                    if (DocumentCreationJson.type(body) ==
+                        "flow"
+                    ) {
+                        creationBlocks(body)
+                    } else {
+                        DocumentCreationJson.ordinaryBlocks(body)
+                    }
+                creation.create(context, space, DocumentCreationJson.draft(body, blocks))
+            } else {
+                documents.create(context, space, explicitDraft(body))
+            }
         record(principal, written, body)
         val access = CallerAccess.of(principal)
         val created = responseView(written, queries.open(access, written.document.id).space, access)
         return ResponseEntity.created(URI.create("/api/documents/${written.document.id}")).body(created)
     }
+
+    private fun explicitDraft(body: JsonNode): DocumentDraft =
+        DocumentDraft(
+            DocumentPath(Wire.required(body, "path")),
+            Wire.required(body, "title"),
+            DocumentCreationJson.properties(body),
+            creationBlocks(body),
+            DocumentCreationJson.type(body),
+        )
 
     private fun creationBlocks(body: JsonNode): List<Block> {
         if ((Wire.optional(body, "type") ?: "doc") != "flow") return blocksOf(body)

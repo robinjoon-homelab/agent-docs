@@ -112,7 +112,7 @@ class DocumentApiDocumentationTest : RestDocsWebTest() {
         }
     private val mockMvc =
         restDocsMockMvc(
-            DocumentController(documents, queries, spaces, EditStatisticsRecorder(editSessions)),
+            DocumentController(documents, queries, spaces, EditStatisticsRecorder(editSessions), mockk()),
             WorkspaceExceptionHandler(),
         )
     private val listing = DocumentListing(documentId, document().header, document().lifecycle, agentActor)

@@ -6,6 +6,8 @@ import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.json.JsonMapper
+import xyz.robinjoon.agentdocs.config.TemplateConfig
 import xyz.robinjoon.agentdocs.support.persistence.MigratedH2Database
 import xyz.robinjoon.agentdocs.workspace.application.model.DocumentAssetBinding
 import xyz.robinjoon.agentdocs.workspace.domain.document.BlockId
@@ -16,7 +18,9 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.FlowDescription
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowElement
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowPlacement
 import xyz.robinjoon.agentdocs.workspace.domain.document.FlowRules
+import xyz.robinjoon.agentdocs.workspace.domain.document.ImageBlock
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.BlockMarkdown
+import xyz.robinjoon.agentdocs.workspace.domain.template.DocumentTemplate
 
 class ExposedDocumentAssetStoreTest {
     private val database = MigratedH2Database()
@@ -104,6 +108,26 @@ class ExposedDocumentAssetStoreTest {
         assertThat(database.inTransaction { store.sharedOutside(setOf(copy.id), setOf(moving.id)) }).containsExactly(copy.id)
         assertThat(database.inTransaction { store.sharedOutside(setOf(original.id), setOf(moving.id)) }).isEmpty()
         assertThat(database.inTransaction { store.sharedOutside(setOf(copy.id), setOf(moving.id, staying.id)) }).isEmpty()
+    }
+
+    @Test
+    fun `sharing includes template assets from the current body and earlier opId results`() {
+        val original = fixture.asset(fixture.source)
+        val latest = fixture.asset(fixture.source)
+        val exclusive = fixture.asset(fixture.source)
+        val moving = fixture.document(fixture.source, "moving", "![첨부](asset:${exclusive.id})")
+        val image = ImageBlock(BlockId("photo"), original.id, "", "")
+        val template = DocumentTemplate.create(fixture.source.id, "양식", listOf(image))
+        val updated = template.revise(1, template.name, listOf(image.copy(asset = latest.id)))
+        val templates = TemplateConfig().templateRepository(JsonMapper.builder().build())
+        database.inTransaction {
+            templates.add(template)
+            templates.remember(template)
+            templates.update(updated)
+        }
+
+        val seen = database.inTransaction { store.sharedOutside(setOf(original.id, latest.id, exclusive.id), setOf(moving.id)) }
+        assertThat(seen).containsExactlyInAnyOrder(original.id, latest.id)
     }
 
     @Test

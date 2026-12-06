@@ -45,9 +45,9 @@ export interface DocumentUseCases {
   listTrash(spaceSlug: string): Promise<TrashedDocument[]>;
   create(
     spaceSlug: string,
-    path: string,
-    title: string,
-    options?: Pick<NewDocument, 'type' | 'frame' | 'idPrefix' | 'blocks'>,
+    path: string | undefined,
+    title: string | undefined,
+    options?: Omit<NewDocument, 'path' | 'title' | 'status' | 'tags' | 'assignee'>,
   ): Promise<Result<AgentDocument, NewDocumentError[]>>;
   transfer(documentId: string, baseVersion: number, space: string, path: string): Promise<TransferResult>;
   get(documentId: string): Promise<AgentDocument>;
@@ -82,13 +82,14 @@ export function createDocumentUseCases(gateway: DocumentGateway): DocumentUseCas
     },
     listTrash: (spaceSlug) => gateway.listTrash(spaceSlug),
     async create(spaceSlug, rawPath, rawTitle, options = {}) {
-      const path = normalizePath(rawPath);
-      const title = rawTitle.trim();
+      const autoPath = rawPath === undefined && options.type === 'doc';
+      const path = autoPath ? undefined : normalizePath(rawPath ?? '');
+      const title = rawTitle?.trim();
       const errors: NewDocumentError[] = [];
-      if (!isValidPath(path)) errors.push('path_invalid');
-      if (title === '') errors.push('title_required');
+      if (path !== undefined && !isValidPath(path)) errors.push('path_invalid');
+      if (path !== undefined && !title) errors.push('title_required');
       if (errors.length > 0) return failure(errors);
-      return ok(await gateway.create(spaceSlug, { path, title, ...options }));
+      return ok(await gateway.create(spaceSlug, { ...options, path, title: title || undefined }));
     },
     transfer: (id, version, space, path) => gateway.transfer(id, version, space, path),
     get: (documentId) => gateway.get(documentId),
