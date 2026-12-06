@@ -23,6 +23,7 @@ import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleRemovalResul
 import xyz.robinjoon.agentdocs.workspace.application.model.LifecycleSelection
 import xyz.robinjoon.agentdocs.workspace.application.port.input.LifecycleUseCase
 import xyz.robinjoon.agentdocs.workspace.application.port.input.PermissionDeniedException
+import xyz.robinjoon.agentdocs.workspace.domain.LibraryScope
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleAssignment
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleDefinition
@@ -69,24 +70,28 @@ class LifecycleApiDocumentationTest : RestDocsWebTest() {
     }
 
     @Test
-    fun `save a definition with ordered states and an explicit start`() {
-        every { lifecycles.save(any(), space.slug, any()) } returns definition
+    fun `save a global definition with ordered states and an explicit start`() {
+        val global = LifecycleDefinition.create(null, definition.name, first.id, listOf(first, next))
+        every { lifecycles.save(any(), space.slug, match { it.scope == LibraryScope.GLOBAL }) } returns global
         mvc
             .perform(
                 put(DEFINITIONS, space.slug.value)
                     .principal(WebFixtures.owner)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
-                        """{"name":"문서 검토","states":[{"id":"${first.id}","name":"확인","meaning":"검토 준비"}],"startStateId":"${first.id}","opId":"save"}""",
+                        """{"name":"문서 검토","scope":"global","states":[{"id":"${first.id}","name":"확인","meaning":"검토 준비"}],"startStateId":"${first.id}","opId":"save"}""",
                     ),
             ).andExpect(status().isOk)
-            .andExpect(jsonPath("$.startStateId").value(start.id.toString()))
+            .andExpect(jsonPath("$.startStateId").value(global.startStateId.toString()))
+            .andExpect(jsonPath("$.scope").value("global"))
+            .andExpect(jsonPath("$.builtIn").value(false))
             .andDo(
                 documented(
                     "lifecycle-save",
                     requestFields(
                         fieldWithPath("id").description("수정할 정의 식별자").type(JsonFieldType.STRING).optional(),
                         fieldWithPath("baseVersion").description("수정 기준 버전").type(JsonFieldType.NUMBER).optional(),
+                        fieldWithPath("scope").description("새 정의·사본의 범위. 생략하면 space").type(JsonFieldType.STRING).optional(),
                         fieldWithPath("name").description("정의 이름"),
                         fieldWithPath("states[].id").description("상태 식별자. 새 정의를 저장하면 재발급됩니다."),
                         fieldWithPath("states[].name").description("상태 표시 이름"),

@@ -17,6 +17,7 @@ import xyz.robinjoon.agentdocs.support.web.documented
 import xyz.robinjoon.agentdocs.workspace.application.model.TemplateDraft
 import xyz.robinjoon.agentdocs.workspace.application.port.input.TemplateNotFoundException
 import xyz.robinjoon.agentdocs.workspace.application.port.input.TemplateUseCase
+import xyz.robinjoon.agentdocs.workspace.domain.LibraryScope
 import xyz.robinjoon.agentdocs.workspace.domain.document.markdown.MarkdownReader
 import xyz.robinjoon.agentdocs.workspace.domain.template.DocumentTemplate
 import xyz.robinjoon.agentdocs.workspace.domain.template.TemplateContent
@@ -57,6 +58,7 @@ class TemplateApiDocumentationTest : RestDocsWebTest() {
                         fieldWithPath("name").description("템플릿 이름"),
                         fieldWithPath("version").description("저장본 버전"),
                         fieldWithPath("builtIn").description("읽기 전용 기본 제공 원본 여부"),
+                        fieldWithPath("scope").description("space는 현재 스페이스, global은 모든 스페이스"),
                         fieldWithPath("blocks").description("일반 문서와 같은 순서의 전체 블록"),
                     ),
                 ),
@@ -84,6 +86,7 @@ class TemplateApiDocumentationTest : RestDocsWebTest() {
                     requestFields(
                         fieldWithPath("id").description("수정할 사용자 템플릿 식별자").type(JsonFieldType.STRING).optional(),
                         fieldWithPath("baseVersion").description("수정 기준 버전").type(JsonFieldType.NUMBER).optional(),
+                        fieldWithPath("scope").description("새 원본·사본의 범위. 생략하면 space").type(JsonFieldType.STRING).optional(),
                         fieldWithPath("name").description("템플릿 이름"),
                         fieldWithPath("markdown").description("일반 문서 마크다운 본문").type(JsonFieldType.STRING).optional(),
                         fieldWithPath("blocks").description("마크다운 대신 보낼 전체 블록 배열").type(JsonFieldType.ARRAY).optional(),
@@ -91,6 +94,23 @@ class TemplateApiDocumentationTest : RestDocsWebTest() {
                     ),
                 ),
             )
+    }
+
+    @Test
+    fun `save a global custom template with explicit scope`() {
+        val global = DocumentTemplate.create(null, "공유 기록", emptyList())
+        every { templates.save(any(), slug, match<TemplateDraft> { it.scope == LibraryScope.GLOBAL }) } returns global
+
+        mvc
+            .perform(
+                put(PATH, slug.value)
+                    .principal(WebFixtures.owner)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"name":"공유 기록","scope":"global","blocks":[]}"""),
+            ).andExpect(status().isOk)
+            .andExpect(jsonPath("$.scope").value("global"))
+            .andExpect(jsonPath("$.builtIn").value(false))
+            .andDo(documented("template-global-save"))
     }
 
     @Test

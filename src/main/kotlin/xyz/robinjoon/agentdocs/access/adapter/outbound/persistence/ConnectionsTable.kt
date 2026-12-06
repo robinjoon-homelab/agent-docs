@@ -13,6 +13,7 @@ internal object ConnectionsTable : Table("connections") {
     val clientId = varchar("client_id", 500).nullable()
     val clientName = varchar("client_name", 100)
     val clientHost = varchar("client_host", 255).nullable()
+    val manageGlobalLibrary = bool("manage_global_library")
     val scope = enumerationByName("grant_scope", 10, ConnectionScope::class)
     val createdAt = timestampWithTimeZone("created_at")
     val expiresAt = timestampWithTimeZone("expires_at")

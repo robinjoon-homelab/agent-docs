@@ -1,11 +1,14 @@
 package xyz.robinjoon.agentdocs.workspace.adapter.outbound.persistence
 
+import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.upsert
 import xyz.robinjoon.agentdocs.workspace.application.port.output.LifecycleAssignmentStore
+import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleAssignment
 import java.util.UUID
@@ -29,6 +32,17 @@ class ExposedLifecycleAssignmentStore : LifecycleAssignmentStore {
                 assignmentOf(it)
         }
     }
+
+    override fun listInSpace(
+        definitionId: UUID,
+        spaceId: SpaceId,
+    ): Map<DocumentId, LifecycleAssignment> =
+        LifecycleAssignmentsTable
+            .join(DocumentsTable, JoinType.INNER, LifecycleAssignmentsTable.documentId, DocumentsTable.id)
+            .selectAll()
+            .where { (LifecycleAssignmentsTable.definitionId eq definitionId) and (DocumentsTable.spaceId eq spaceId.value) }
+            .orderBy(LifecycleAssignmentsTable.documentId)
+            .associate { DocumentId(it[LifecycleAssignmentsTable.documentId]) to assignmentOf(it) }
 
     override fun save(
         document: DocumentId,

@@ -88,7 +88,7 @@ class AuthorizationController(
         principal: Principal?,
     ): RedirectResponse {
         val scope = ConnectionScope.of(request.scope) ?: throw InvalidAccessException("scope must be read, comment, or edit")
-        val approval = ApprovalRequest(request.spaceIds.toSet(), scope, request.expiresInDays)
+        val approval = ApprovalRequest(request.spaceIds.toSet(), scope, request.expiresInDays, request.manageGlobalLibrary)
         return RedirectResponse(authorization.approve(Callers.of(principal), AuthorizationRequestId(id), approval))
     }
 
@@ -121,6 +121,7 @@ data class ApproveRequest(
     val spaceIds: List<UUID>,
     val scope: String,
     val expiresInDays: Int,
+    val manageGlobalLibrary: Boolean = false,
 )
 
 data class RedirectResponse(

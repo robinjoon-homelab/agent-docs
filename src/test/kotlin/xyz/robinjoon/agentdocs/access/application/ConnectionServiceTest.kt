@@ -66,11 +66,11 @@ class ConnectionServiceTest {
     @Test
     fun `revoking twice keeps the first revocation and narrowing replaces the grant`() {
         val active = connection("adt_a_t", "adt_r_t")
-        every { connections.findById(active.id) } returns active
+        every { connections.findByIdForUpdate(active.id) } returns active
         every { connections.update(any()) } answers { firstArg() }
 
         val revoked = service.revoke(owner, active.id)
-        every { connections.findById(active.id) } returns revoked
+        every { connections.findByIdForUpdate(active.id) } returns revoked
         val again = service.revoke(owner, active.id)
         val narrowed = service.regrant(owner, active.id, GrantChange(emptySet(), ConnectionScope.READ))
 
@@ -83,7 +83,7 @@ class ConnectionServiceTest {
     @Test
     fun `an unknown connection and a lifetime outside a year are refused`() {
         val missing = ConnectionId(UUID.randomUUID())
-        every { connections.findById(missing) } returns null
+        every { connections.findByIdForUpdate(missing) } returns null
 
         assertThatThrownBy { service.revoke(owner, missing) }.isInstanceOf(ConnectionNotFoundException::class.java)
         assertThatThrownBy { service.issue(owner, ScriptTokenRequest("x", emptySet(), ConnectionScope.READ, 366)) }

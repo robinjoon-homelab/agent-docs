@@ -1,3 +1,4 @@
+import type { LibraryScope } from '../../../domain/library/libraryScope';
 export type LifecycleState = {
   readonly id: string;
   readonly name: string;
@@ -9,6 +10,7 @@ export type LifecycleDefinition = {
   readonly name: string;
   readonly version: number;
   readonly builtIn: boolean;
+  readonly scope?: LibraryScope;
   readonly startStateId: string;
   readonly states: readonly LifecycleState[];
 };
@@ -36,6 +38,7 @@ export type DocumentLifecycle = {
 
 export type LifecycleDefinitionInput = Pick<LifecycleDefinition, 'name' | 'states' | 'startStateId'> & {
   readonly id?: string;
+  readonly scope?: LibraryScope;
   readonly baseVersion?: number;
   readonly opId: string;
 };

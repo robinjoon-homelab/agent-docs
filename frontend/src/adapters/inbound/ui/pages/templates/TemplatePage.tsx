@@ -5,6 +5,7 @@ import type {
   TemplateSummary,
 } from '../../../../../application/template/ports/TemplateGateway';
 import { useServices } from '../../../../../config/ServicesContext';
+import { canEditLibraryEntry, libraryLabel } from '../../../../../domain/library/libraryScope';
 import { canEdit, effectivePermission } from '../../../../../domain/space/permission';
 import type { Space } from '../../../../../domain/space/space';
 import { useSession } from '../../app/SessionContext';
@@ -24,12 +25,14 @@ function TemplateSection({
   title,
   templates,
   editable,
+  manageGlobal,
   onSelect,
   onCreateDocument,
 }: {
   title: string;
   templates: readonly TemplateSummary[];
   editable: boolean;
+  manageGlobal: boolean;
   onSelect: (action: TemplateAction) => void;
   onCreateDocument: (id: string) => void;
 }) {
@@ -42,7 +45,10 @@ function TemplateSection({
         <div className="template-list">
           {templates.map((template) => (
             <div className="template-list-row" key={template.id}>
-              <strong>{template.name}</strong>
+              <div>
+                <strong>{template.name}</strong>
+                <div className="muted small">{libraryLabel(template)}</div>
+              </div>
               <div className="template-list-actions">
                 <button
                   className="btn btn-small"
@@ -53,12 +59,21 @@ function TemplateSection({
                 </button>
                 {editable && (
                   <>
+                    {canEditLibraryEntry(template, manageGlobal) && (
+                      <button
+                        className="btn btn-small"
+                        type="button"
+                        onClick={() => onSelect({ kind: 'edit', template })}
+                      >
+                        본문 편집
+                      </button>
+                    )}
                     <button
                       className="btn btn-small"
                       type="button"
-                      onClick={() => onSelect({ kind: template.builtIn ? 'copy' : 'edit', template })}
+                      onClick={() => onSelect({ kind: 'copy', template })}
                     >
-                      {template.builtIn ? '이 템플릿 복제' : '본문 편집'}
+                      이 템플릿 복제
                     </button>
                     <button
                       className="btn btn-small"
@@ -82,12 +97,14 @@ function TemplateDetails({
   space,
   action,
   editable,
+  manageGlobal,
   onClose,
   onSaved,
 }: {
   space: Space;
   action: Exclude<TemplateAction, { kind: 'new' }>;
   editable: boolean;
+  manageGlobal: boolean;
   onClose: () => void;
   onSaved: (template: DocumentTemplate) => void;
 }) {
@@ -103,7 +120,11 @@ function TemplateDetails({
       </Dialog>
     );
   }
-  if (action.kind === 'view' || !editable || (action.kind === 'edit' && body.data.builtIn)) {
+  if (
+    action.kind === 'view' ||
+    !editable ||
+    (action.kind === 'edit' && !canEditLibraryEntry(body.data, manageGlobal))
+  ) {
     return (
       <TemplatePreviewDialog
         name={body.data.name}
@@ -118,6 +139,7 @@ function TemplateDetails({
       space={space}
       source={body.data}
       copy={action.kind === 'copy'}
+      manageGlobal={manageGlobal}
       onClose={onClose}
       onSaved={onSaved}
     />
@@ -182,13 +204,15 @@ function TemplateLibrary({ space }: { space: Space }) {
               title="기본 제공"
               templates={templates.data.filter((item) => item.builtIn)}
               editable={editable}
+              manageGlobal={me.owner}
               onSelect={open}
               onCreateDocument={createDocument}
             />
             <TemplateSection
-              title="내가 만든 템플릿"
+              title="사용자 정의"
               templates={templates.data.filter((item) => !item.builtIn)}
               editable={editable}
+              manageGlobal={me.owner}
               onSelect={open}
               onCreateDocument={createDocument}
             />
@@ -196,7 +220,7 @@ function TemplateLibrary({ space }: { space: Space }) {
         )}
       </div>
       {action?.kind === 'new' && editable && (
-        <TemplateEditor space={space} onClose={close} onSaved={onSaved} />
+        <TemplateEditor space={space} manageGlobal={me.owner} onClose={close} onSaved={onSaved} />
       )}
       {action && action.kind !== 'new' && (
         <TemplateDetails
@@ -204,6 +228,7 @@ function TemplateLibrary({ space }: { space: Space }) {
           space={space}
           action={action}
           editable={editable}
+          manageGlobal={me.owner}
           onClose={close}
           onSaved={onSaved}
         />

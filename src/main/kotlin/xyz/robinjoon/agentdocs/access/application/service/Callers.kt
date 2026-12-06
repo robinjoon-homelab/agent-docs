@@ -39,7 +39,13 @@ internal object Callers {
         // there is one: "Claude Code (claude.ai)".
         val client = connection.owner.client
         val label = client.host?.let { "${client.name} ($it)" } ?: client.name
-        val agent = CallerAgent(connection.id.value, label.take(MAX_LABEL_LENGTH), cliClientId != null && client.clientId == cliClientId)
+        val agent =
+            CallerAgent(
+                connection.id.value,
+                label.take(MAX_LABEL_LENGTH),
+                cliClientId != null && client.clientId == cliClientId,
+                connection.grant.manageGlobalLibrary,
+            )
         return Caller(connection.owner.userId.value, login, false, agent, connection.grant.spaces.associateWith { scope }, scope)
     }
 

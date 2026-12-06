@@ -6,7 +6,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.template.DocumentTemplate
 
 internal object DocumentTemplatesTable : Table("document_templates") {
     val id = javaUUID("id")
-    val spaceId = javaUUID("space_id")
+    val spaceId = javaUUID("space_id").nullable()
     val version = integer("template_version")
     val name = varchar("template_name", DocumentTemplate.MAX_NAME_LENGTH)
     val body = text("body")
@@ -16,7 +16,7 @@ internal object DocumentTemplatesTable : Table("document_templates") {
 
 internal object TemplateSaveResultsTable : Table("template_save_results") {
     val id = javaUUID("template_id")
-    val spaceId = javaUUID("space_id")
+    val spaceId = javaUUID("space_id").nullable()
     val version = integer("template_version")
     val name = varchar("template_name", DocumentTemplate.MAX_NAME_LENGTH)
     val body = text("body")

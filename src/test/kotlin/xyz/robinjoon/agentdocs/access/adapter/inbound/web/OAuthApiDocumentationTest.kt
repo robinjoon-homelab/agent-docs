@@ -176,7 +176,13 @@ class OAuthApiDocumentationTest : RestDocsWebTest() {
             )
         val redirect = "http://localhost:50111/callback?code=adt_c_x&state=xyz&iss=https%3A%2F%2Fdocs.example.com"
         every { authorization.describe(owner.principal, requestId) } returns AuthorizationView(pending, client)
-        every { authorization.approve(owner.principal, requestId, ApprovalRequest(setOf(space), ConnectionScope.EDIT, 90)) } returns
+        every {
+            authorization.approve(
+                owner.principal,
+                requestId,
+                ApprovalRequest(setOf(space), ConnectionScope.EDIT, 90, manageGlobalLibrary = true),
+            )
+        } returns
             redirect
 
         authorizeMvc
@@ -205,7 +211,7 @@ class OAuthApiDocumentationTest : RestDocsWebTest() {
                 post("/api/oauth/requests/{id}/approve", requestId.value)
                     .principal(owner)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"spaceIds":["$space"],"scope":"edit","expiresInDays":90}"""),
+                    .content("""{"spaceIds":["$space"],"scope":"edit","expiresInDays":90,"manageGlobalLibrary":true}"""),
             ).andExpect(status().isOk)
             .andExpect(jsonPath("$.redirectTo").value(redirect))
             .andDo(
@@ -215,6 +221,10 @@ class OAuthApiDocumentationTest : RestDocsWebTest() {
                         fieldWithPath("spaceIds").description("허용할 스페이스. 나중에 만든 스페이스는 들어가지 않는다"),
                         fieldWithPath("scope").description("read, comment, edit"),
                         fieldWithPath("expiresInDays").description("연결 유지 기간, 1~365일"),
+                        fieldWithPath("manageGlobalLibrary")
+                            .type(JsonFieldType.BOOLEAN)
+                            .optional()
+                            .description("소유자가 전역 라이브러리 관리를 위임할 때만 true"),
                     ),
                     responseFields(fieldWithPath("redirectTo").description("브라우저가 이동할 클라이언트 주소. code, state, iss가 붙는다")),
                 ),

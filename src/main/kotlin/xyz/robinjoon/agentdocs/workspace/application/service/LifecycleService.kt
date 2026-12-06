@@ -22,6 +22,7 @@ import xyz.robinjoon.agentdocs.workspace.application.port.output.LifecycleReplay
 import xyz.robinjoon.agentdocs.workspace.application.port.output.LifecycleRepository
 import xyz.robinjoon.agentdocs.workspace.application.port.output.SpaceRepository
 import xyz.robinjoon.agentdocs.workspace.domain.Access
+import xyz.robinjoon.agentdocs.workspace.domain.LibraryScope
 import xyz.robinjoon.agentdocs.workspace.domain.Permission
 import xyz.robinjoon.agentdocs.workspace.domain.SpaceId
 import xyz.robinjoon.agentdocs.workspace.domain.document.Block
@@ -74,11 +75,17 @@ class LifecycleService(
         space: SpaceSlug,
         draft: LifecycleDefinitionDraft,
     ): LifecycleDefinition {
-        val scope = editableSpace(context.access, space)
-        val operation = LifecycleOperation("lifecycle.save", lifecycleSaveFingerprint(scope, draft))
-        replayDefinition(context, operation)?.let { return it.value }
-        val id = draft.id
-        val saved = if (id == null) addDefinition(scope, draft) else changeDefinition(scope, id, draft)
+        val spaceId = permissions.space(context.access, space)
+        val original = draft.id?.let { permissions.inSpace(definitions.lock(it), spaceId, it) }
+        original?.requireCustom()
+        val scope = original?.scope ?: draft.scope ?: LibraryScope.SPACE
+        Permissions.requireLibraryWrite(context.access, spaceId, scope)
+        if (original != null && draft.scope != null && draft.scope != scope) {
+            throw InvalidLifecycleException("lifecycle scope cannot change; save a copy")
+        }
+        val operation = LifecycleOperation("lifecycle.save", lifecycleSaveFingerprint(spaceId, draft, scope))
+        replayDefinition(context, spaceId, operation)?.let { return it.value }
+        val saved = if (original == null) addDefinition(scope.spaceId(spaceId), draft) else changeDefinition(original, draft)
         return writes.remember(context, operation, saved.id, LifecycleWriteResult.Definition(saved)).value
     }
 
@@ -88,9 +95,10 @@ class LifecycleService(
         space: SpaceSlug,
         definitionId: UUID,
     ): LifecycleBoard {
-        val definition = read(access, space, definitionId)
-        val entries = assignments.list(definitionId)
-        val visible = documents.findHeads(entries.keys.toList()).filter { access.sees(it.spaceId) && !it.isTrashed }
+        val spaceId = permissions.space(access, space)
+        val definition = permissions.inSpace(definitions.find(definitionId), spaceId, definitionId)
+        val entries = assignments.listInSpace(definitionId, spaceId)
+        val visible = documents.findHeads(entries.keys.toList()).filter { it.spaceId == spaceId && !it.isTrashed }
         val documentsById = documents.findByIds(visible.map { it.id }).associateBy(Document::id)
         val cards =
             visible.map { head ->
@@ -149,9 +157,11 @@ class LifecycleService(
         definition: LifecycleSelection,
         stateId: UUID,
     ): LifecycleRemovalImpact {
-        val scope = editableSpace(access, space)
+        val spaceId = permissions.space(access, space)
         val id = definition.definitionId
-        val current = permissions.inSpace(definitions.find(id), scope, id)
+        val current = permissions.inSpace(definitions.find(id), spaceId, id)
+        current.requireCustom()
+        Permissions.requireLibraryWrite(access, spaceId, current.scope)
         current.checkVersion(definition.version)
         return removal.impact(access, current, stateId)
     }
@@ -163,32 +173,26 @@ class LifecycleService(
         definitionId: UUID,
         draft: LifecycleRemovalDraft,
     ): LifecycleRemovalResult {
-        val scope = editableSpace(context.access, space)
-        val operation = LifecycleOperation("lifecycle.remove", removalFingerprint(scope, definitionId, draft))
-        replayDefinition(context, operation)?.let { return it.removalResult() }
-        val definition = permissions.inSpace(definitions.lock(definitionId), scope, definitionId)
+        val spaceId = permissions.space(context.access, space)
+        val definition = permissions.inSpace(definitions.lock(definitionId), spaceId, definitionId)
         definition.requireCustom()
+        Permissions.requireLibraryWrite(context.access, spaceId, definition.scope)
+        val operation = LifecycleOperation("lifecycle.remove", removalFingerprint(spaceId, definitionId, draft))
+        replayDefinition(context, spaceId, operation)?.let { return it.removalResult() }
         definition.checkVersion(draft.version)
         definition.requireState(draft.stateId)
         val result = removal.remove(context.access, definition, draft)
         return writes.remember(context, operation, definitionId, result).removalResult()
     }
 
-    private fun editableSpace(
-        access: Access,
-        space: SpaceSlug,
-    ): SpaceId {
-        val scope = permissions.space(access, space)
-        Permissions.require(access, scope, Permission.EDIT, "changing a lifecycle definition")
-        return scope
-    }
-
     private fun replayDefinition(
         context: WriteContext,
+        spaceId: SpaceId,
         operation: LifecycleOperation,
     ): LifecycleWriteResult.Definition? {
         val record = writes.replay(context, operation.kind, operation.fingerprint) ?: return null
         val result = record as LifecycleWriteResult.Definition
+        Permissions.requireLibraryWrite(context.access, spaceId, result.value.scope)
         removal.requireReplayAccess(context.access, result.affectedDocuments)
         return result
     }
@@ -197,7 +201,7 @@ class LifecycleService(
         LifecycleRemovalResult(value, affectedDocuments.size)
 
     private fun addDefinition(
-        space: SpaceId,
+        space: SpaceId?,
         draft: LifecycleDefinitionDraft,
     ): LifecycleDefinition {
         if (draft.version != null) throw InvalidLifecycleException("a new lifecycle definition cannot have a base version")
@@ -207,14 +211,11 @@ class LifecycleService(
     }
 
     private fun changeDefinition(
-        space: SpaceId,
-        id: UUID,
+        current: LifecycleDefinition,
         draft: LifecycleDefinitionDraft,
     ): LifecycleDefinition {
-        val current = permissions.inSpace(definitions.lock(id), space, id)
-        current.requireCustom()
         current.checkVersion(draft.version)
-        if (definitions.hasForeignStates(id, draft.states.map(LifecycleState::id).toSet())) {
+        if (definitions.hasForeignStates(current.id, draft.states.map(LifecycleState::id).toSet())) {
             throw InvalidLifecycleException("a lifecycle state identifier is already used")
         }
         val next = current.change(draft.name, draft.startStateId, draft.states)

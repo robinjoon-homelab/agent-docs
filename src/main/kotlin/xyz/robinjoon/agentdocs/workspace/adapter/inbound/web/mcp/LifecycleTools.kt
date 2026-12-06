@@ -161,6 +161,8 @@ class LifecyclesWriteTool(
         mapOf(
             "id" to Schemas.string("Existing custom definition UUID for saveDefinition"),
             "baseVersion" to Schemas.integer("Current version for editing a saved definition"),
+            "scope" to
+                Schemas.string("New original or copy: space (default) or global; global requires explicit library management delegation"),
             "name" to Schemas.string("Definition name"),
             "startStateId" to Schemas.string("UUID of the starting state in states"),
             "states" to Schemas.objects("In board order, each with id (UUID), name and meaning. IDs for a new definition are remapped."),

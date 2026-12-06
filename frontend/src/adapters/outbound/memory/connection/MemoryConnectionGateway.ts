@@ -37,6 +37,7 @@ export class MemoryConnectionGateway implements ConnectionGateway {
         clientHost: null,
         spaceIds: [...request.spaceIds],
         scope: request.scope,
+        manageGlobalLibrary: request.manageGlobalLibrary ?? false,
         createdAt: this.store.now(),
         lastUsedAt: null,
         expiresAt: new Date(Date.now() + request.expiresInDays * DAY).toISOString(),
@@ -54,6 +55,7 @@ export class MemoryConnectionGateway implements ConnectionGateway {
         ...current,
         scope: patch.scope ?? current.scope,
         spaceIds: patch.spaceIds === undefined ? current.spaceIds : [...patch.spaceIds],
+        manageGlobalLibrary: patch.manageGlobalLibrary ?? current.manageGlobalLibrary,
       };
       this.store.connections = this.store.connections.map((c) => (c.id === connectionId ? updated : c));
       return updated;
@@ -99,6 +101,7 @@ export class MemoryOAuthRequestGateway implements OAuthRequestGateway {
         clientHost: request.client.host,
         spaceIds: [...approval.spaceIds],
         scope: approval.scope,
+        manageGlobalLibrary: approval.manageGlobalLibrary ?? false,
         createdAt: this.store.now(),
         lastUsedAt: null,
         expiresAt: new Date(Date.now() + approval.expiresInDays * DAY).toISOString(),

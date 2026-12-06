@@ -48,9 +48,10 @@ class ConnectionService(
         val owner = ConnectionOwner(UserId(caller.userId), ConnectionKind.SCRIPT, ClientRef(null, request.name.trim(), null))
         val term = ConnectionTerm(now, now.plus(lifetime), null, null)
         val state = ConnectionState(term, Credentials(hash, term.expiresAt, null))
+        val grant = Grant.of(request.spaces, request.scope, request.manageGlobalLibrary)
         val connection =
             connections.add(
-                Connection.issue(ConnectionId(UUID.randomUUID()), owner, Grant.of(request.spaces, request.scope), state),
+                Connection.issue(ConnectionId(UUID.randomUUID()), owner, grant, state),
             )
         journal.recordConnection(caller, "connection.issued", "스크립트 토큰 발급: ${connection.owner.client.name}", connection.id.value)
         return IssuedToken(connection, raw)
@@ -63,7 +64,13 @@ class ConnectionService(
         change: GrantChange,
     ): Connection {
         val connection = owned(caller, id, "changing a connection")
-        val grant = Grant.of(change.spaces ?: connection.grant.spaces, change.scope ?: connection.grant.scope)
+        val current = connection.grant
+        val grant =
+            Grant.of(
+                change.spaces ?: current.spaces,
+                change.scope ?: current.scope,
+                change.manageGlobalLibrary ?: current.manageGlobalLibrary,
+            )
         if (grant == connection.grant) return connection
         val saved = connections.update(connection.regrant(grant))
         journal.recordConnection(caller, "connection.regranted", "연결 권한 변경: ${saved.owner.client.name}", saved.id.value)
@@ -88,7 +95,7 @@ class ConnectionService(
         action: String,
     ): Connection {
         requireOwner(caller, action)
-        return connections.findById(id)?.takeIf { it.owner.userId.value == caller.userId } ?: throw ConnectionNotFoundException(id)
+        return connections.findByIdForUpdate(id)?.takeIf { it.owner.userId.value == caller.userId } ?: throw ConnectionNotFoundException(id)
     }
 
     private fun requireOwner(

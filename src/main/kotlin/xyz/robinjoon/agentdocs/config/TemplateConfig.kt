@@ -25,5 +25,7 @@ class TemplateConfig {
         templates: TemplateRepository,
         workspace: WorkspacePersistence,
         journal: WriteJournal,
-    ): TemplateUseCase = TemplateService(templates, workspace.spaces, journal, workspace.assets, BuiltInDocumentTemplates.originals)
+        properties: AgentDocsProperties,
+    ): TemplateUseCase =
+        TemplateService(templates, workspace.spaces, journal, workspace.assets, BuiltInDocumentTemplates.originals, properties.publicUrl)
 }

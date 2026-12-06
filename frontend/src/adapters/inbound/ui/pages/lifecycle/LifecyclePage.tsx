@@ -2,6 +2,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import type { LifecycleDefinition } from '../../../../../application/lifecycle/lifecycleUseCases';
 import { isNotVisible } from '../../../../../application/shared/ports/errors';
 import { useServices } from '../../../../../config/ServicesContext';
+import { canEditLibraryEntry, libraryLabel } from '../../../../../domain/library/libraryScope';
 import { canEdit, effectivePermission } from '../../../../../domain/space/permission';
 import type { Space } from '../../../../../domain/space/space';
 import { useSession } from '../../app/SessionContext';
@@ -12,6 +13,7 @@ import { usePageTitle } from '../../hooks/usePageTitle';
 import { useSpace } from '../../hooks/useSpace';
 import { LifecycleBoardPage } from './LifecycleBoardPage';
 import { startState } from './LifecycleControls';
+import { DefinitionWriteLinks } from './DefinitionWriteLinks';
 import { LifecycleEditor } from './LifecycleEditor';
 import { lifecycleHref } from './lifecycleLocation';
 import './lifecycle.css';
@@ -59,7 +61,7 @@ function LifecycleSpace({ space }: { space: Space }) {
           returnCard={params.get('card')}
         />
       ) : view === 'new' && editable && lifecycle ? (
-        <LifecycleEditor key="new" spaceSlug={space.slug} onSaved={list.reload} />
+        <LifecycleEditor key="new" spaceSlug={space.slug} manageGlobal={me.owner} onSaved={list.reload} />
       ) : definitionId ? (
         <DefinitionView
           key={`${definitionId}:${view}`}
@@ -100,6 +102,7 @@ function DefinitionList({
   definitions: readonly LifecycleDefinition[];
   editable: boolean;
 }) {
+  const { me } = useSession();
   if (definitions.length === 0) return <EmptyState title="라이프사이클 정의가 없습니다." />;
   return (
     <ul className="lifecycle-definition-list">
@@ -110,7 +113,7 @@ function DefinitionList({
               <Link to={lifecycleHref(spaceSlug, 'detail', definition.id)}>{definition.name}</Link>
             </h2>
             <p className="muted">
-              {definition.builtIn ? '기본 제공 · ' : ''}시작 상태 · {startState(definition)?.name}
+              {libraryLabel(definition)} · 시작 상태 · {startState(definition)?.name}
             </p>
             <ul className="lifecycle-state-links" aria-label={`${definition.name} 상태`}>
               {definition.states.map((state) => (
@@ -127,12 +130,7 @@ function DefinitionList({
               보드 열기
             </Link>
             {editable && (
-              <Link
-                className="btn"
-                to={lifecycleHref(spaceSlug, definition.builtIn ? 'copy' : 'edit', definition.id)}
-              >
-                {definition.builtIn ? '이 예시 복제' : '정의 편집'}
-              </Link>
+              <DefinitionWriteLinks spaceSlug={spaceSlug} definition={definition} owner={me.owner} />
             )}
           </div>
         </li>
@@ -157,6 +155,7 @@ function DefinitionView({
   onSaved: () => void;
 }) {
   const { lifecycle } = useServices();
+  const { me } = useSession();
   const loaded = useLoad(`lifecycle-definition:${spaceSlug}:${definitionId}`, () => {
     if (!lifecycle) return Promise.reject(new Error('라이프사이클을 불러올 수 없습니다.'));
     return lifecycle.getDefinition(spaceSlug, definitionId);
@@ -179,12 +178,13 @@ function DefinitionView({
       </>
     );
   const definition = loaded.data;
-  if (editable && (view === 'copy' || (view === 'edit' && !definition.builtIn))) {
+  if (editable && (view === 'copy' || (view === 'edit' && canEditLibraryEntry(definition, me.owner)))) {
     return (
       <LifecycleEditor
         spaceSlug={spaceSlug}
         definition={definition}
         copy={view === 'copy'}
+        manageGlobal={me.owner}
         selectedId={selectedId}
         onSaved={onSaved}
       />
@@ -202,18 +202,18 @@ function DefinitionView({
             문서 보드
           </Link>
           {editable && (
-            <Link
-              className="btn btn-primary"
-              to={lifecycleHref(spaceSlug, definition.builtIn ? 'copy' : 'edit', definition.id, {
-                state: selected?.id,
-              })}
-            >
-              {definition.builtIn ? '이 예시 복제' : '정의 편집'}
-            </Link>
+            <DefinitionWriteLinks
+              spaceSlug={spaceSlug}
+              definition={definition}
+              owner={me.owner}
+              stateId={selected?.id}
+            />
           )}
         </div>
       </header>
-      <p className="lifecycle-start-summary">시작 상태 · {startState(definition)?.name}</p>
+      <p className="lifecycle-start-summary">
+        {libraryLabel(definition)} · 시작 상태 · {startState(definition)?.name}
+      </p>
       <ul className="lifecycle-definition-list lifecycle-detail-states">
         {definition.states.map((state) => (
           <li key={state.id}>

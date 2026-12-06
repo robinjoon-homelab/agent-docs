@@ -4,6 +4,9 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.core.or
+import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
@@ -22,7 +25,7 @@ class ExposedTemplateRepository(
     override fun list(spaceId: SpaceId): List<DocumentTemplate> =
         DocumentTemplatesTable
             .selectAll()
-            .where { DocumentTemplatesTable.spaceId eq spaceId.value }
+            .where { (DocumentTemplatesTable.spaceId eq spaceId.value) or DocumentTemplatesTable.spaceId.isNull() }
             .orderBy(DocumentTemplatesTable.name to SortOrder.ASC, DocumentTemplatesTable.id to SortOrder.ASC)
             .map(::current)
 
@@ -39,7 +42,7 @@ class ExposedTemplateRepository(
     override fun add(template: DocumentTemplate) {
         DocumentTemplatesTable.insert {
             it[id] = template.id
-            it[spaceId] = requireNotNull(template.spaceId).value
+            it[spaceId] = template.spaceId?.value
             it[version] = template.version
             it[name] = template.name
             it[body] = encodeBlocks(template.blocks)
@@ -51,7 +54,7 @@ class ExposedTemplateRepository(
         val count =
             DocumentTemplatesTable.update({
                 (DocumentTemplatesTable.id eq template.id) and
-                    (DocumentTemplatesTable.spaceId eq requireNotNull(template.spaceId).value) and
+                    (DocumentTemplatesTable.spaceId eq template.spaceId?.value) and
                     (DocumentTemplatesTable.version eq template.version - 1)
             }) {
                 it[version] = template.version
@@ -65,15 +68,19 @@ class ExposedTemplateRepository(
     override fun findSaved(
         spaceId: SpaceId,
         selection: VersionedTemplate,
-    ): DocumentTemplate? = savedVersion(spaceId, selection).singleOrNull()?.let(::saved)
+    ): DocumentTemplate? =
+        savedVersion(selection)
+            .andWhere { (TemplateSaveResultsTable.spaceId eq spaceId.value) or TemplateSaveResultsTable.spaceId.isNull() }
+            .singleOrNull()
+            ?.let(::saved)
 
     override fun remember(template: DocumentTemplate) {
-        val space = requireNotNull(template.spaceId)
+        val space = template.spaceId
         val selection = VersionedTemplate(template.id, template.version)
-        if (!savedVersion(space, selection).empty()) return
+        if (!savedVersion(selection).empty()) return
         TemplateSaveResultsTable.insert {
             it[id] = template.id
-            it[spaceId] = space.value
+            it[spaceId] = space?.value
             it[version] = template.version
             it[name] = template.name
             it[body] = encodeBlocks(template.blocks)
@@ -81,28 +88,28 @@ class ExposedTemplateRepository(
         TemplateAssetReferences.retainSnapshot(template)
     }
 
-    private fun savedVersion(
-        spaceId: SpaceId,
-        selection: VersionedTemplate,
-    ) = TemplateSaveResultsTable
-        .selectAll()
-        .where {
-            (TemplateSaveResultsTable.spaceId eq spaceId.value) and
+    private fun savedVersion(selection: VersionedTemplate) =
+        TemplateSaveResultsTable
+            .selectAll()
+            .where {
                 (TemplateSaveResultsTable.id eq selection.id) and
-                (TemplateSaveResultsTable.version eq selection.version)
-        }
+                    (TemplateSaveResultsTable.version eq selection.version)
+            }
 
     private fun inSpace(
         spaceId: SpaceId,
         id: UUID,
     ) = DocumentTemplatesTable
         .selectAll()
-        .where { (DocumentTemplatesTable.spaceId eq spaceId.value) and (DocumentTemplatesTable.id eq id) }
+        .where {
+            ((DocumentTemplatesTable.spaceId eq spaceId.value) or DocumentTemplatesTable.spaceId.isNull()) and
+                (DocumentTemplatesTable.id eq id)
+        }
 
     private fun current(row: ResultRow): DocumentTemplate =
         DocumentTemplate.restore(
             row[DocumentTemplatesTable.id],
-            SpaceId(row[DocumentTemplatesTable.spaceId]),
+            row[DocumentTemplatesTable.spaceId]?.let(::SpaceId),
             row[DocumentTemplatesTable.version],
             TemplateContent.of(row[DocumentTemplatesTable.name], decodeBlocks(row[DocumentTemplatesTable.body])),
         )
@@ -110,7 +117,7 @@ class ExposedTemplateRepository(
     private fun saved(row: ResultRow): DocumentTemplate =
         DocumentTemplate.restore(
             row[TemplateSaveResultsTable.id],
-            SpaceId(row[TemplateSaveResultsTable.spaceId]),
+            row[TemplateSaveResultsTable.spaceId]?.let(::SpaceId),
             row[TemplateSaveResultsTable.version],
             TemplateContent.of(row[TemplateSaveResultsTable.name], decodeBlocks(row[TemplateSaveResultsTable.body])),
         )

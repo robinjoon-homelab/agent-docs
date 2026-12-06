@@ -44,7 +44,7 @@ class CallerServiceTest {
                 .restore(existing.id, owner, existing.grant, existing.state)
         every { connections.findByAccessHash(TokenHash.of("adt_a_cli")) } returns cli
         every { users.findById(UserId(ownerId)) } returns user
-        every { connections.update(any()) } answers { firstArg() }
+        every { connections.recordUse(any(), any()) } returns Unit
         val configured = CallerService(connections, users, clock, Allowlist("robinjoon", emptySet()), id)
         val foreign =
             CallerService(connections, users, clock, Allowlist("robinjoon", emptySet()), "https://other.example/oauth/clients/adocs")
@@ -74,7 +74,7 @@ class CallerServiceTest {
         val active = connection("adt_a_token", null)
         every { connections.findByAccessHash(TokenHash.of("adt_a_token")) } returns active
         every { users.findById(UserId(ownerId)) } returns user
-        every { connections.update(any()) } answers { firstArg() }
+        every { connections.recordUse(any(), any()) } returns Unit
 
         val caller = requireNotNull(service.callerFor("adt_a_token"))
 

@@ -16,6 +16,7 @@ internal object AuthorizationRequestsTable : Table("authorization_requests") {
     val decision = varchar("decision", 10)
     val approverId = javaUUID("approver_id").nullable()
     val grantedScope = enumerationByName("granted_scope", 10, ConnectionScope::class).nullable()
+    val manageGlobalLibrary = bool("manage_global_library")
     val grantedSpaces = text("granted_spaces").nullable()
     val lifetimeSeconds = long("lifetime_seconds").nullable()
     val codeHash = varchar("code_hash", 64).nullable()

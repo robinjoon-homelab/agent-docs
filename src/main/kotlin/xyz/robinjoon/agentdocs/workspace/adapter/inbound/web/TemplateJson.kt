@@ -23,6 +23,7 @@ internal object TemplateJson {
             "name" to template.name,
             "version" to template.version,
             "builtIn" to template.builtIn,
+            "scope" to template.scope.wire,
         )
 
     fun draft(body: JsonNode): TemplateDraft {
@@ -35,6 +36,7 @@ internal object TemplateJson {
             Wire.optionalVersion(body, "baseVersion"),
             Wire.required(body, "name"),
             DocumentCreationJson.ordinaryBlocks(body),
+            LibraryScopeJson.read(body),
         )
     }
 }

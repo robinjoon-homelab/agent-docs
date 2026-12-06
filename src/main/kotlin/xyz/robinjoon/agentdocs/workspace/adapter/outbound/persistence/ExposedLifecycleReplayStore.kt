@@ -15,6 +15,7 @@ import xyz.robinjoon.agentdocs.workspace.domain.document.DocumentId
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleAssignment
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleDefinition
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleDefinitionContent
+import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleDefinitionLocation
 import xyz.robinjoon.agentdocs.workspace.domain.lifecycle.LifecycleState
 import java.util.UUID
 
@@ -67,6 +68,7 @@ class ExposedLifecycleReplayStore : LifecycleReplayStore {
             "kind" to "definition",
             "id" to value.id,
             "spaceId" to value.spaceId?.value,
+            "builtIn" to value.builtIn,
             "name" to value.name,
             "version" to value.version,
             "startStateId" to value.startStateId,
@@ -96,7 +98,10 @@ class ExposedLifecycleReplayStore : LifecycleReplayStore {
         val definition =
             LifecycleDefinition.restore(
                 node.uuid("id"),
-                node.optionalText("spaceId")?.let { SpaceId(UUID.fromString(it)) },
+                LifecycleDefinitionLocation(
+                    node.optionalText("spaceId")?.let { SpaceId(UUID.fromString(it)) },
+                    node.path("builtIn").asBoolean(false),
+                ),
                 node.path("version").intValue(),
                 LifecycleDefinitionContent(
                     node.text("name"),

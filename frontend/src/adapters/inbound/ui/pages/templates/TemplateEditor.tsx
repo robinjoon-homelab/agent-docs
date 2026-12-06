@@ -4,8 +4,10 @@ import type { DocumentTemplate } from '../../../../../application/template/ports
 import { useServices } from '../../../../../config/ServicesContext';
 import type { Block } from '../../../../../domain/document/block';
 import type { AgentDocument } from '../../../../../domain/document/document';
+import { libraryScope, type LibraryScope } from '../../../../../domain/library/libraryScope';
 import type { Space } from '../../../../../domain/space/space';
 import type { Thread } from '../../../../../domain/thread/thread';
+import { LibraryScopeField } from '../../common/LibraryScopeField';
 import { Dialog } from '../../common/Dialog';
 import { ErrorBox, errorMessage, Loading } from '../../common/States';
 import { DocumentEditor } from '../../editor/DocumentEditor';
@@ -78,12 +80,14 @@ export function TemplateEditor({
   space,
   source,
   copy = false,
+  manageGlobal = false,
   onClose,
   onSaved,
 }: {
   space: Space;
   source?: DocumentTemplate;
   copy?: boolean;
+  manageGlobal?: boolean;
   onClose: () => void;
   onSaved: (template: DocumentTemplate) => void;
 }) {
@@ -92,6 +96,7 @@ export function TemplateEditor({
   const [blocks, setBlocks] = useState<readonly Block[]>(() => structuredClone(source?.blocks ?? []));
   const [document] = useState(() => editorDocument(space, blocks, name));
   const [session] = useState(() => services.openEditor(document));
+  const [scope, setScope] = useState<LibraryScope>(source && !copy ? libraryScope(source) : 'space');
   const [baseVersion, setBaseVersion] = useState(copy ? undefined : source?.version);
   const [preview, setPreview] = useState<'draft' | 'latest' | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -103,7 +108,7 @@ export function TemplateEditor({
 
   const save = async () => {
     if (busy || conflict) return;
-    const draft = { id: sourceId, baseVersion, name: name.trim(), blocks };
+    const draft = { id: sourceId, baseVersion, name: name.trim(), blocks, scope };
     const payload = JSON.stringify(draft);
     if (operation.current?.payload !== payload) operation.current = { payload, opId: crypto.randomUUID() };
     setBusy(true);
@@ -150,6 +155,12 @@ export function TemplateEditor({
               onChange={(event) => setName(event.target.value)}
             />
             <p className="muted template-editor-caption">템플릿 편집</p>
+            <LibraryScopeField
+              value={scope}
+              onChange={manageGlobal && sourceId === undefined ? setScope : undefined}
+              disabled={busy}
+            />
+            {scope === 'global' && <p className="muted small">공유할 수 없는 첨부나 링크는 교체해 주세요.</p>}
           </header>
           {error !== null && (
             <div className="error-box" role="alert">

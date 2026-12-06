@@ -4,6 +4,7 @@ import xyz.robinjoon.agentdocs.access.domain.TokenHash
 import xyz.robinjoon.agentdocs.access.domain.connection.Connection
 import xyz.robinjoon.agentdocs.access.domain.connection.ConnectionId
 import xyz.robinjoon.agentdocs.access.domain.user.UserId
+import java.time.Instant
 
 interface ConnectionRepository {
     fun add(connection: Connection): Connection
@@ -11,6 +12,13 @@ interface ConnectionRepository {
     fun update(connection: Connection): Connection
 
     fun findById(id: ConnectionId): Connection?
+
+    fun findByIdForUpdate(id: ConnectionId): Connection?
+
+    fun recordUse(
+        id: ConnectionId,
+        at: Instant,
+    )
 
     fun findByAccessHash(hash: TokenHash): Connection?
 

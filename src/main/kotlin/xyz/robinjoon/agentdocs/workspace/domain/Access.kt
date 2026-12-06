@@ -6,6 +6,7 @@ data class Access(
     val actor: Actor,
     val spaces: SpaceScope,
     val permission: Permission,
+    val globalLibraryDelegated: Boolean = false,
 ) {
     init {
         require((spaces == SpaceScope.AllSpaces) == (permission == Permission.OWNER && !actor.isAgent)) {
@@ -15,6 +16,8 @@ data class Access(
     }
 
     val isOwner: Boolean get() = permission == Permission.OWNER
+
+    val canManageGlobalLibrary: Boolean get() = isOwner || (actor.isAgent && globalLibraryDelegated)
 
     fun sees(space: SpaceId): Boolean = spaces.includes(space)
 

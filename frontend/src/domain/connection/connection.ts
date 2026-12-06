@@ -12,6 +12,7 @@ export type Connection = {
   /** Spaces this connection may use. Names come from the space list; the server sends ids only. */
   readonly spaceIds: readonly string[];
   readonly scope: ConnectionScope;
+  readonly manageGlobalLibrary?: boolean;
   readonly createdAt: string;
   readonly lastUsedAt: string | null;
   readonly expiresAt: string;
@@ -24,6 +25,7 @@ export type ScriptTokenRequest = {
   readonly name: string;
   readonly spaceIds: readonly string[];
   readonly scope: ConnectionScope;
+  readonly manageGlobalLibrary?: boolean;
   readonly expiresInDays: number;
 };
 
@@ -52,6 +54,7 @@ export function requestingClientLabel(request: OAuthRequest): string {
 export type Approval = {
   readonly spaceIds: readonly string[];
   readonly scope: ConnectionScope;
+  readonly manageGlobalLibrary?: boolean;
   readonly expiresInDays: number;
 };
 

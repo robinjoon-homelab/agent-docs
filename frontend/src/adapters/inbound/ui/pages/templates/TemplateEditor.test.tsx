@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../../../application/shared/ports/errors';
 import type { DocumentTemplate } from '../../../../../application/template/ports/TemplateGateway';
 import { ServicesProvider } from '../../../../../config/ServicesContext';
@@ -27,6 +27,46 @@ if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
 afterEach(cleanup);
 
 describe('TemplateEditor', () => {
+  it('uses the explicit scope when saving a copy and leaves the default local', async () => {
+    const store = seededStore();
+    const space = store.spaces[0];
+    if (!space) throw new Error('테스트 스페이스가 필요합니다.');
+    const fake = fakeServicesOf(store, 'UTC');
+    const services = {
+      ...fake,
+      templates: {
+        ...fake.templates,
+        save: (_slug: string, input: Parameters<typeof fake.templates.save>[1]) =>
+          Promise.resolve({ ...source, id: 'copy', name: input.name, scope: input.scope }),
+      },
+    };
+    let saved: DocumentTemplate | undefined;
+    render(
+      <ServicesProvider services={services}>
+        <MemoryRouter>
+          <TemplateEditor
+            space={space}
+            source={{ ...source, scope: 'global' }}
+            copy
+            manageGlobal
+            onClose={() => undefined}
+            onSaved={(value) => {
+              saved = value;
+            }}
+          />
+        </MemoryRouter>
+      </ServicesProvider>,
+    );
+    const picker = screen.getByRole<HTMLSelectElement>('combobox', { name: '사용 범위' });
+    expect(picker.value).toBe('space');
+    fireEvent.change(picker, { target: { value: 'global' } });
+    fireEvent.click(screen.getByRole('button', { name: '본문 미리보기' }));
+    fireEvent.click(screen.getByRole('button', { name: '편집으로 돌아가기' }));
+    expect(picker.value).toBe('global');
+    fireEvent.click(screen.getByRole('button', { name: '템플릿 저장' }));
+    await vi.waitFor(() => expect(saved?.scope).toBe('global'));
+  });
+
   it('preserves the draft while the latest saved version is inspected after a conflict', async () => {
     const store = seededStore();
     const space = store.spaces[0];

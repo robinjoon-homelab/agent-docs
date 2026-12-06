@@ -22,6 +22,7 @@ import { useToast } from '../../common/Toast';
 import { useLoad } from '../../hooks/useLoad';
 import { useNow } from '../../hooks/useNow';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { GlobalLibraryGrant } from '../../common/GlobalLibraryGrant';
 import { ScopePicker, SpaceCheckboxes } from './ConnectionGrantFields';
 import { RegrantDialog } from './ConnectionRegrantDialog';
 import './settings.css';
@@ -101,6 +102,7 @@ function ConnectionRow({
       <td data-label="허용 범위">
         <span title={names?.join(', ')}>
           스페이스 {connection.spaceIds.length}개 · {SCOPE_LABEL[connection.scope]}
+          {connection.manageGlobalLibrary && ' · 전역 라이브러리 관리'}
         </span>
         {names === null || names.length === 0 ? null : <div className="faint small">{names.join(', ')}</div>}
       </td>
@@ -185,6 +187,7 @@ function IssueTokenDialog({ onClose, onIssued }: { onClose: () => void; onIssued
   const [name, setName] = useState('');
   const [spaceIds, setSpaceIds] = useState<readonly string[]>([]);
   const [scope, setScope] = useState<ConnectionScope>('read');
+  const [manageGlobalLibrary, setManageGlobalLibrary] = useState(false);
   const [days, setDays] = useState(String(DEFAULT_EXPIRY_DAYS));
   const [errors, setErrors] = useState<readonly string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -199,6 +202,7 @@ function IssueTokenDialog({ onClose, onIssued }: { onClose: () => void; onIssued
         spaceIds,
         scope,
         expiresInDays: Number(days),
+        manageGlobalLibrary,
       });
       if (!result.ok) {
         setErrors(result.error.map((error) => GRANT_ERROR_TEXT[error]));
@@ -292,6 +296,7 @@ function IssueTokenDialog({ onClose, onIssued }: { onClose: () => void; onIssued
           <span className="field-label">권한</span>
           <ScopePicker value={scope} onChange={setScope} />
         </div>
+        <GlobalLibraryGrant checked={manageGlobalLibrary} onChange={setManageGlobalLibrary} />
         <div className="field">
           <label htmlFor="token-days">만료 (일)</label>
           <input

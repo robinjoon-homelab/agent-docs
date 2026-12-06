@@ -22,6 +22,7 @@ internal object LifecycleJson {
             "name" to value.name,
             "version" to value.version,
             "builtIn" to value.builtIn,
+            "scope" to value.scope.wire,
             "startStateId" to value.startStateId,
             "states" to value.states.map(::state),
         )
@@ -68,6 +69,7 @@ internal object LifecycleJson {
             Wire.required(body, "name"),
             Wire.requiredId(body, "startStateId"),
             states.values().map(::readState),
+            LibraryScopeJson.read(body),
         )
     }
 

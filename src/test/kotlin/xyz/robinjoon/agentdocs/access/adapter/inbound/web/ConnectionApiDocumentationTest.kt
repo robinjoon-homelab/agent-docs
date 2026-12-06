@@ -111,6 +111,7 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
                         fieldWithPath("spaceIds").description("허용할 스페이스"),
                         fieldWithPath("scope").description("read, comment, edit"),
                         fieldWithPath("expiresInDays").description("1~365일"),
+                        fieldWithPath("manageGlobalLibrary").type(JsonFieldType.BOOLEAN).optional().description("전역 라이브러리 관리 위임"),
                     ),
                     responseFields(*connectionFields("connection."), fieldWithPath("token").description("토큰 원문. 다시 보여주지 않는다")),
                 ),
@@ -136,6 +137,7 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
                     requestFields(
                         fieldWithPath("spaceIds").optional().description("새 허용 스페이스"),
                         fieldWithPath("scope").optional().type(JsonFieldType.STRING).description("새 범위"),
+                        fieldWithPath("manageGlobalLibrary").type(JsonFieldType.BOOLEAN).optional().description("전역 관리 위임 변경"),
                     ),
                     responseFields(*connectionFields("")),
                 ),
@@ -180,6 +182,7 @@ class ConnectionApiDocumentationTest : RestDocsWebTest() {
             fieldWithPath("${prefix}clientHost").type(JsonFieldType.STRING).optional().description("client_id의 호스트"),
             fieldWithPath("${prefix}spaceIds").description("허용 스페이스 ID. 이름은 /api/spaces와 합쳐 보여준다"),
             fieldWithPath("${prefix}scope").description("read, comment, edit"),
+            fieldWithPath("${prefix}manageGlobalLibrary").description("전역 라이브러리 관리 위임 여부"),
             fieldWithPath("${prefix}createdAt").description("만든 시각"),
             fieldWithPath("${prefix}lastUsedAt").type(JsonFieldType.STRING).optional().description("마지막 사용 시각. 1분 단위"),
             fieldWithPath("${prefix}expiresAt").description("만료 시각"),

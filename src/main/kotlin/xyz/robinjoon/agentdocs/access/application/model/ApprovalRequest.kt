@@ -7,4 +7,5 @@ data class ApprovalRequest(
     val spaces: Set<UUID>,
     val scope: ConnectionScope,
     val lifetimeDays: Int,
+    val manageGlobalLibrary: Boolean = false,
 )

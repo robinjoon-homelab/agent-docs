@@ -109,6 +109,26 @@ class ExposedTemplateRepositoryTest {
         assertThat(snapshots).isEqualTo(1L)
     }
 
+    @Test
+    fun `global original and snapshots are visible through both spaces with a separate same named local original`() {
+        val global = DocumentTemplate.create(null, "같은 이름", emptyList())
+        val local = DocumentTemplate.create(space, global.name, emptyList())
+        val selection = VersionedTemplate(global.id, global.version)
+
+        database.inTransaction {
+            repository.add(global)
+            repository.add(local)
+            repository.remember(global)
+            val locked = requireNotNull(repository.findForWrite(otherSpace, global.id))
+            repository.update(locked.revise(1, "새 이름", emptyList()))
+        }
+
+        assertThat(database.inTransaction { repository.list(space).map { it.id } }).containsExactlyInAnyOrder(local.id, global.id)
+        assertThat(database.inTransaction { repository.list(otherSpace).map { it.id } }).containsExactly(global.id)
+        assertThat(database.inTransaction { repository.findSaved(otherSpace, selection) }).isEqualTo(global)
+        assertThat(database.inTransaction { repository.find(otherSpace, local.id) }).isNull()
+    }
+
     private fun addSpace(slug: String): SpaceId =
         database.inTransaction { ExposedSpaceRepository().add(PersistenceFixtures.space(slug)).id }
 }
