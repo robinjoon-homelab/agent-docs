@@ -34,7 +34,7 @@ springBoot {
     mainClass.set("xyz.robinjoon.agentdocs.AgentDocsApplicationKt")
 }
 
-val exposedVersion = "1.5.0"
+val exposedVersion = "1.6.1"
 
 // Spring AI 2.0.1's WebMVC transport is built against the 2.0 line of the MCP Java SDK; 2.1 renamed a class it uses.
 val mcpSdkVersion = "2.0.1"
