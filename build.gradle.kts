@@ -56,7 +56,10 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-client")
-    implementation("software.amazon.awssdk:s3:2.56.0")
+    implementation("software.amazon.awssdk:s3:2.56.0") {
+        // S3AssetStore uses the synchronous S3Client with the Apache HTTP transport.
+        exclude(group = "software.amazon.awssdk", module = "netty-nio-client")
+    }
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("tools.jackson.module:jackson-module-kotlin")
     implementation("com.networknt:json-schema-validator:3.0.6")
